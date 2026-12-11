@@ -21,7 +21,7 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 4500);
 }
 
 /* ---------- Appearance ---------- */
@@ -143,6 +143,8 @@ async function showEdit(id) {
   app.innerHTML = `<header class="top"><a class="icon" href="${id === 'new' ? '#' : '#p/' + id}" aria-label="Back">←</a>
     <h1>${id === 'new' ? 'New pattern' : 'Edit pattern'}</h1><span class="icon"></span></header>
   <div class="wrap form">
+    <label>Pattern link <span class="small muted">(paste it, then tap Fill in)</span><input id="f_url" type="url" value="${esc(p.source_url)}" placeholder="https://"></label>
+    <button class="btn" id="fill">✨ Fill in from link</button>
     <label>Name<input id="f_title" value="${esc(p.title)}"></label>
     <label>Status<select id="f_status">${STATUSES.map(([k, l]) => opt(k, p.status, l)).join('')}</select></label>
     <label>Tags <span class="small muted">(commas between: hat, amigurumi, gift)</span><input id="f_tags" value="${esc((p.tags || []).join(', '))}"></label>
@@ -152,7 +154,6 @@ async function showEdit(id) {
     </div>
     <label>Yarn <span class="small muted">(brand, color, amount)</span><input id="f_yarn" value="${esc(p.yarn)}"></label>
     <label>Pattern is written in<select id="f_terms">${opt('US', p.terms, 'US terms')}${opt('UK', p.terms, 'UK terms')}</select></label>
-    <label>Pattern link<input id="f_url" type="url" value="${esc(p.source_url)}" placeholder="https://"></label>
     <label>Instructions <span class="small muted">One step per line. A line ending in ":" (like "Body:") becomes a section heading.</span>
       <textarea id="f_steps" rows="12">${esc(steps.map(s => s.body).join('\n'))}</textarea></label>
     <label>Notes<textarea id="f_notes" rows="4">${esc(p.notes)}</textarea></label>
@@ -160,7 +161,42 @@ async function showEdit(id) {
     ${id !== 'new' ? '<button class="btn danger" id="del">Delete pattern</button>' : ''}
   </div>`;
   $('#save').onclick = () => savePattern(id, p, steps);
+  $('#fill').onclick = fillFromLink;
   if ($('#del')) $('#del').onclick = () => deletePattern(id);
+}
+
+/* Reads the pattern page through the import-pattern helper and fills in the form */
+async function fillFromLink() {
+  const url = $('#f_url').value.trim();
+  if (!safeUrl(url)) return toast('Paste the full link first (starting with https://)');
+  const btn = $('#fill');
+  btn.disabled = true;
+  btn.textContent = 'Reading the pattern…';
+  try {
+    const { data, error } = await sb.functions.invoke('import-pattern', { body: { url } });
+    if (error) throw error;
+    if (data.error) return toast(data.error);
+    const fillIfEmpty = (sel, v) => { if (v && !$(sel).value.trim()) $(sel).value = v; };
+    fillIfEmpty('#f_title', data.title);
+    fillIfEmpty('#f_hook', data.hook_size);
+    fillIfEmpty('#f_weight', data.yarn_weight);
+    fillIfEmpty('#f_yarn', data.yarn);
+    fillIfEmpty('#f_notes', data.notes);
+    if (data.tags?.length) fillIfEmpty('#f_tags', data.tags.join(', '));
+    if (data.terms === 'UK') $('#f_terms').value = 'UK';
+    if (data.steps?.length) {
+      const box = $('#f_steps');
+      if (!box.value.trim() || confirm('Replace the instructions already in the box?')) box.value = data.steps.join('\n');
+      toast(`Found ${data.steps.length} lines. Look them over, then tap Save.`);
+    } else {
+      toast("Filled in what I could, but couldn't find the instructions. Paste them into the box.");
+    }
+  } catch (e) {
+    toast('Could not load: ' + (e.message || e));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ Fill in from link';
+  }
 }
 
 async function savePattern(id, old, oldSteps) {
