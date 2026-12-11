@@ -59,3 +59,19 @@ a{color:var(--pri)}
 .target{margin:6px 0;font-weight:600}
 #toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%;z-index:20}
 #toast.show{opacity:1}
+/* Selecting, archive, categories */
+.pcard{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.pcard.sel{border:2px solid var(--pri);background:var(--pri2)}
+.selmark{flex:0 0 26px;height:26px;border-radius:50%;border:2px solid var(--pri);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px}
+.pcard.sel .selmark{background:var(--pri)}
+.selbar{background:var(--pri2)}
+.selbar h1{font-size:17px}
+.sbtn{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:14px;font-weight:600;white-space:nowrap}
+.sbtn.danger{color:var(--bad)}
+.catsel{width:100%;margin-top:8px;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:16px}
+.chip.tag{background:transparent;border:1px solid var(--line);color:var(--muted)}
+.flabel{font-weight:600;font-size:15px;margin:12px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chipbtn{padding:8px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:14px}
+.chipbtn.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.chipbtn.add{border-style:dashed;color:var(--pri)}
