@@ -9,6 +9,8 @@ async function showPattern(id) {
   ]);
   if (r.error) { app.innerHTML = `<p class="center pad">Couldn't load: ${esc(r.error.message)}</p>`; return; }
   V = { p: r.data, steps: s.data || [], focus: null, scrolled: false };
+  const saved = V.steps.findIndex(x => x.id === r.data.focus_step_id);
+  if (saved >= 0) V.focus = saved;
   renderPattern();
   if (wakeWanted()) startWake();
 }
@@ -36,6 +38,7 @@ function stepInfo(t) {
 
 function metaLine(p) {
   const bits = [];
+  const cats = (p.categories || []).map(c => `<span class="chip">${esc(c)}</span>`).join('');
   if (p.hook_size) bits.push('🪝 ' + esc(p.hook_size));
   if (p.yarn_weight) bits.push(esc(p.yarn_weight));
   if (p.yarn) bits.push('🧶 ' + esc(p.yarn));
@@ -43,7 +46,9 @@ function metaLine(p) {
   const dates = [];
   if (p.started_on) dates.push('Started ' + p.started_on);
   if (p.finished_on) dates.push('Finished ' + p.finished_on);
-  return (bits.length ? `<div class="meta-line">${bits.join(' · ')}</div>` : '') +
+  return (p.archived ? '<div class="meta-line">📦 Archived</div>' : '') +
+    (cats ? `<div class="tags">${cats}</div>` : '') +
+    (bits.length ? `<div class="meta-line">${bits.join(' · ')}</div>` : '') +
     (dates.length ? `<div class="meta-line">${dates.join(' · ')}</div>` : '');
 }
 
@@ -128,7 +133,18 @@ function onStepTap(e) {
   else if (act === 'rep-') { s.repeat_count = Math.max(0, s.repeat_count - 1); }
   else if (act === 'zero') { s.row_count = 0; s.repeat_count = 0; }
   if (act !== 'focus') { saveStep(s); if (navigator.vibrate) navigator.vibrate(12); }
+  saveFocus();
   renderPattern();
+}
+
+/* Remembers which step you're on, so the pattern reopens right there */
+function saveFocus() {
+  const f = V.focus;
+  const id = (f !== null && V.steps[f] && !V.steps[f].done) ? V.steps[f].id : null;
+  if (id === (V.p.focus_step_id || null)) return;
+  V.p.focus_step_id = id;
+  sb.from('crochet_patterns').update({ focus_step_id: id }).eq('id', V.p.id)
+    .then(({ error }) => { if (error) toast('Place not saved: ' + error.message); });
 }
 
 /* Saves a step shortly after the last tap, so fast counting doesn't flood the database */
@@ -160,6 +176,7 @@ async function restart() {
   if (error) return toast(error.message);
   V.steps.forEach(s => { s.done = false; s.row_count = 0; s.repeat_count = 0; });
   V.focus = null; V.scrolled = false;
+  saveFocus();
   renderPattern();
 }
 
