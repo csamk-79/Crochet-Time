@@ -1,4 +1,4 @@
-// ===== My Crochet: app.js (setup, sign-in, pattern list, editor, settings) =====
+// ===== My Crochet: app.js (setup, sign-in, add/edit pattern, settings) =====
 const SB_URL = 'https://umlhppbviurxugvkvnsb.supabase.co';
 const SB_KEY = 'sb_publishable_mOaiP39Odmea9DaEhRKg7A_kwhC4rJE';
 const sb = supabase.createClient(SB_URL, SB_KEY, {
@@ -7,7 +7,7 @@ const sb = supabase.createClient(SB_URL, SB_KEY, {
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
-const S = { user: null, patterns: [], filter: 'in_progress', q: '' };
+const S = { user: null, patterns: [], filter: 'in_progress', q: '', cat: '', sel: new Set() };
 const STATUSES = [['in_progress', 'In Progress'], ['wishlist', 'Wishlist'], ['finished', 'Finished']];
 
 function esc(s) {
@@ -15,6 +15,11 @@ function esc(s) {
 }
 function today() { return new Date().toLocaleDateString('en-CA'); }
 function safeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : ''; }
+function progress(steps) {
+  const real = (steps || []).filter(s => !s.is_heading);
+  const d = real.filter(s => s.done).length;
+  return { d, t: real.length, pct: real.length ? Math.round(d * 100 / real.length) : 0 };
+}
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
@@ -71,55 +76,6 @@ function showLogin() {
   };
 }
 
-/* ---------- Pattern list ---------- */
-function progress(steps) {
-  const real = (steps || []).filter(s => !s.is_heading);
-  const d = real.filter(s => s.done).length;
-  return { d, t: real.length, pct: real.length ? Math.round(d * 100 / real.length) : 0 };
-}
-
-async function showHome() {
-  app.innerHTML = `<p class="muted center pad">Loading…</p>`;
-  const { data, error } = await sb.from('crochet_patterns')
-    .select('*, crochet_steps(done, is_heading)')
-    .order('updated_at', { ascending: false });
-  if (error) { app.innerHTML = `<p class="center pad">Couldn't load patterns: ${esc(error.message)}</p>`; return; }
-  S.patterns = data;
-  const tabs = [...STATUSES, ['all', 'All']];
-  app.innerHTML = `<header class="top"><h1>🧶 My Crochet</h1><a class="icon" href="#settings" aria-label="Settings">⚙️</a></header>
-  <div class="wrap">
-    <input class="search" id="q" type="search" placeholder="Search name, tag, yarn, hook…" value="${esc(S.q)}">
-    <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${S.filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
-    <div id="list"></div>
-  </div>
-  <a class="fab" href="#edit/new" aria-label="Add pattern">+</a>`;
-  $('#q').oninput = e => { S.q = e.target.value; renderList(); };
-  document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-    S.filter = b.dataset.f;
-    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
-    renderList();
-  });
-  renderList();
-}
-
-function renderList() {
-  const q = S.q.trim().toLowerCase();
-  const list = S.patterns.filter(p =>
-    (S.filter === 'all' || p.status === S.filter) &&
-    (!q || [p.title, p.notes, p.yarn, p.hook_size, p.yarn_weight, (p.tags || []).join(' ')].join(' ').toLowerCase().includes(q)));
-  $('#list').innerHTML = list.length ? list.map(card).join('')
-    : `<p class="muted center pad">${q ? 'No matches.' : 'No patterns here yet. Tap + to add one.'}</p>`;
-}
-
-function card(p) {
-  const pr = progress(p.crochet_steps);
-  return `<a class="card" href="#p/${p.id}">
-    <div class="row"><b>${esc(p.title)}</b>${p.pdf_path ? '<span class="chip">PDF</span>' : ''}</div>
-    ${p.tags?.length ? `<div class="tags">${p.tags.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
-    ${pr.t ? `<div class="bar"><i style="width:${pr.pct}%"></i></div><div class="small muted">${pr.d} of ${pr.t} steps · ${pr.pct}%</div>` : ''}
-  </a>`;
-}
-
 /* ---------- Add / edit pattern ---------- */
 function parseSteps(text) {
   return text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => ({
@@ -128,8 +84,15 @@ function parseSteps(text) {
   }));
 }
 
+let editCats = new Set();
+function renderCats() {
+  $('#f_cats').innerHTML = allCategories([...editCats]).map(c =>
+    `<button type="button" class="chipbtn ${editCats.has(c) ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('') +
+    '<button type="button" class="chipbtn add" id="addcat">+ New</button>';
+}
+
 async function showEdit(id) {
-  let p = { title: '', status: 'wishlist', tags: [], hook_size: '', yarn: '', yarn_weight: '', terms: 'US', source_url: '', notes: '' };
+  let p = { title: '', status: 'wishlist', tags: [], categories: [], hook_size: '', yarn: '', yarn_weight: '', terms: 'US', source_url: '', notes: '' };
   let steps = [];
   if (id !== 'new') {
     app.innerHTML = `<p class="muted center pad">Loading…</p>`;
@@ -139,6 +102,7 @@ async function showEdit(id) {
     const s = await sb.from('crochet_steps').select('*').eq('pattern_id', id).order('position');
     steps = s.data || [];
   }
+  editCats = new Set(p.categories || []);
   const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
   app.innerHTML = `<header class="top"><a class="icon" href="${id === 'new' ? '#' : '#p/' + id}" aria-label="Back">←</a>
     <h1>${id === 'new' ? 'New pattern' : 'Edit pattern'}</h1><span class="icon"></span></header>
@@ -147,7 +111,9 @@ async function showEdit(id) {
     <button class="btn" id="fill">✨ Fill in from link</button>
     <label>Name<input id="f_title" value="${esc(p.title)}"></label>
     <label>Status<select id="f_status">${STATUSES.map(([k, l]) => opt(k, p.status, l)).join('')}</select></label>
-    <label>Tags <span class="small muted">(commas between: hat, amigurumi, gift)</span><input id="f_tags" value="${esc((p.tags || []).join(', '))}"></label>
+    <div class="flabel">Categories <span class="small muted">(tap to pick one or more)</span></div>
+    <div class="chips" id="f_cats"></div>
+    <label>Tags <span class="small muted">(extra words to search by, commas between)</span><input id="f_tags" value="${esc((p.tags || []).join(', '))}"></label>
     <div class="two">
       <label>Hook size<input id="f_hook" value="${esc(p.hook_size)}" placeholder="5 mm / H-8"></label>
       <label>Yarn weight<input id="f_weight" value="${esc(p.yarn_weight)}" placeholder="Worsted (4)"></label>
@@ -160,10 +126,38 @@ async function showEdit(id) {
     <button class="btn primary" id="save">Save</button>
     ${id !== 'new' ? '<button class="btn danger" id="del">Delete pattern</button>' : ''}
   </div>`;
+  renderCats();
+  $('#f_cats').onclick = e => {
+    const b = e.target.closest('.chipbtn');
+    if (!b) return;
+    if (b.id === 'addcat') {
+      const name = (prompt('New category name:') || '').trim();
+      if (name) editCats.add(name);
+    } else {
+      const c = b.dataset.c;
+      editCats.has(c) ? editCats.delete(c) : editCats.add(c);
+    }
+    renderCats();
+  };
   $('#save').onclick = () => savePattern(id, p, steps);
   $('#fill').onclick = fillFromLink;
   if ($('#del')) $('#del').onclick = () => deletePattern(id);
 }
+
+/* Words in a pattern's name that suggest a category */
+const CAT_MATCH = {
+  'Hats': /\b(hats?|beanies?|caps?|berets?|bonnets?)\b/i,
+  'Blankets': /\b(blankets?|afghans?|throws?|quilts?)\b/i,
+  'Amigurumi': /\b(amigurumi|plushies?|plush|toys?|stuffies?)\b/i,
+  'Clothes': /\b(sweaters?|cardigans?|tops?|shrugs?|ponchos?|vests?|dress(es)?|skirts?|pullovers?|tees?|jumpers?)\b/i,
+  'Bags': /\b(bags?|totes?|purses?|pouch(es)?|baskets?)\b/i,
+  'Scarves & Shawls': /\b(scarf|scarves|shawls?|cowls?|wraps?)\b/i,
+  'Baby': /\b(baby|babies|newborn|infant)\b/i,
+  'Home Decor': /\b(pillows?|cushions?|rugs?|coasters?|garlands?|wall hanging|decor|placemats?)\b/i,
+  'Accessories': /\b(headbands?|mittens?|gloves?|socks?|slippers?|keychains?|bookmarks?|scrunchies?|ear warmers?)\b/i,
+  'Holiday': /\b(christmas|halloween|easter|thanksgiving|valentine'?s?|holiday|ornaments?)\b/i,
+  'Dishcloths': /\b(dishcloths?|washcloths?|dish cloths?|scrubb(y|ies))\b/i
+};
 
 /* Reads the pattern page through the import-pattern helper and fills in the form */
 async function fillFromLink() {
@@ -182,8 +176,12 @@ async function fillFromLink() {
     fillIfEmpty('#f_weight', data.yarn_weight);
     fillIfEmpty('#f_yarn', data.yarn);
     fillIfEmpty('#f_notes', data.notes);
-    if (data.tags?.length) fillIfEmpty('#f_tags', data.tags.join(', '));
     if (data.terms === 'UK') $('#f_terms').value = 'UK';
+    if (!editCats.size) {
+      const name = $('#f_title').value;
+      Object.entries(CAT_MATCH).forEach(([c, re]) => { if (re.test(name)) editCats.add(c); });
+      renderCats();
+    }
     if (data.steps?.length) {
       const box = $('#f_steps');
       if (!box.value.trim() || confirm('Replace the instructions already in the box?')) box.value = data.steps.join('\n');
@@ -206,6 +204,7 @@ async function savePattern(id, old, oldSteps) {
   const rec = {
     title: $('#f_title').value.trim() || 'Untitled pattern',
     status: $('#f_status').value,
+    categories: [...editCats],
     tags: $('#f_tags').value.split(',').map(t => t.trim()).filter(Boolean),
     hook_size: $('#f_hook').value.trim(),
     yarn_weight: $('#f_weight').value.trim(),
@@ -228,24 +227,30 @@ async function savePattern(id, old, oldSteps) {
     if (r.error) return fail(r.error.message);
   }
 
-  // Replace steps only if the instructions changed; keep checkmarks/counters on unchanged lines
+  // Replace steps only if the instructions changed; keep checkmarks, counters and your place on unchanged lines
   const parsed = parseSteps($('#f_steps').value);
   if (parsed.map(s => s.body).join('\n') !== oldSteps.map(s => s.body).join('\n')) {
     const pool = {};
     oldSteps.forEach(s => (pool[s.body] = pool[s.body] || []).push(s));
+    let focusAt = -1;
     const rows = parsed.map((s, i) => {
       const m = (pool[s.body] || []).shift();
+      if (m && m.id === old.focus_step_id) focusAt = i;
       return { pattern_id: pid, position: i, body: s.body, is_heading: s.is_heading,
         done: m ? m.done : false, row_count: m ? m.row_count : 0, repeat_count: m ? m.repeat_count : 0 };
     });
+    let inserted = [];
     if (rows.length) {
-      const ins = await sb.from('crochet_steps').insert(rows);
+      const ins = await sb.from('crochet_steps').insert(rows).select('id, position');
       if (ins.error) return fail('Steps not saved: ' + ins.error.message);
+      inserted = ins.data || [];
     }
     if (oldSteps.length) {
       const del = await sb.from('crochet_steps').delete().in('id', oldSteps.map(s => s.id));
       if (del.error) return fail(del.error.message);
     }
+    const newFocus = inserted.find(s => s.position === focusAt);
+    await sb.from('crochet_patterns').update({ focus_step_id: newFocus ? newFocus.id : null }).eq('id', pid);
   }
   location.hash = '#p/' + pid;
 }
