@@ -19,21 +19,22 @@ async function showHome() {
   S.sel.clear();
   const used = allCategories().filter(c => S.patterns.some(p => (p.categories || []).includes(c)));
   if (S.cat && !used.includes(S.cat)) S.cat = '';
-  const tabs = [...STATUSES, ['all', 'All'], ['archived', '📦 Archived']];
+  if (!TABS.some(([k]) => k === S.filter)) S.filter = 'wishlist';
   app.innerHTML = `<header class="top" id="hdr"></header>
   <div class="wrap">
     <input class="search" id="q" type="search" placeholder="Search name, category, yarn, hook…" value="${esc(S.q)}">
     ${used.length ? `<select class="catsel" id="cat"><option value="">All categories</option>
       ${used.map(c => `<option value="${esc(c)}" ${S.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
-    <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${S.filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
+    <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
     <div id="list"></div>
-    <p class="small muted center">Tip: press and hold a pattern to archive or delete it.</p>
+    <p class="small muted center">Tip: press and hold a pattern for more options.</p>
   </div>
   <a class="fab" href="#edit/new" aria-label="Add pattern">+</a>`;
   $('#q').oninput = e => { S.q = e.target.value; renderList(); };
   if ($('#cat')) $('#cat').onchange = e => { S.cat = e.target.value; renderList(); };
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
     S.filter = b.dataset.f;
+    localStorage.setItem('crochet-tab', S.filter);
     S.sel.clear();
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
     renderHeader();
@@ -44,10 +45,12 @@ async function showHome() {
   renderList();
 }
 
+function isArchived(p) { return p.archived || p.status === 'finished'; }
+
 function visiblePatterns() {
   const q = S.q.trim().toLowerCase();
   return S.patterns.filter(p =>
-    (S.filter === 'archived' ? p.archived : !p.archived && (S.filter === 'all' || p.status === S.filter)) &&
+    (S.filter === 'archived' ? isArchived(p) : !isArchived(p) && p.status === S.filter) &&
     (!S.cat || (p.categories || []).includes(S.cat)) &&
     (!q || [p.title, p.notes, p.yarn, p.hook_size, p.yarn_weight, (p.tags || []).join(' '), (p.categories || []).join(' ')]
       .join(' ').toLowerCase().includes(q)));
@@ -56,7 +59,9 @@ function visiblePatterns() {
 function renderList() {
   const list = visiblePatterns();
   const empty = S.q.trim() || S.cat ? 'No matches.'
-    : S.filter === 'archived' ? 'No archived patterns.' : 'No patterns here yet. Tap + to add one.';
+    : S.filter === 'archived' ? 'No archived patterns yet. Finished projects end up here.'
+    : S.filter === 'in_progress' ? 'Nothing in progress. Press and hold a pattern in Want to Make, then tap Start.'
+    : 'No patterns here yet. Tap + to add one.';
   $('#list').innerHTML = list.length ? list.map(card).join('') : `<p class="muted center pad">${empty}</p>`;
 }
 
@@ -125,33 +130,63 @@ function renderHeader() {
     h.innerHTML = `<h1>🧶 My Crochet</h1><a class="icon" href="#settings" aria-label="Settings">⚙️</a>`;
     return;
   }
-  const archived = S.filter === 'archived';
   h.className = 'top selbar';
+  const btns = S.filter === 'wishlist'
+    ? '<button class="sbtn" id="startp">▶ Start</button><button class="sbtn" id="arch">📦</button>'
+    : S.filter === 'in_progress'
+      ? '<button class="sbtn" id="arch">📦 Archive</button>'
+      : '<button class="sbtn" id="unarch">↩ To home</button>';
   h.innerHTML = `<button class="icon" id="selx" aria-label="Cancel">✕</button><h1>${n} selected</h1>
-    ${archived ? '<button class="sbtn" id="unarch">↩ To home</button>' : '<button class="sbtn" id="arch">📦 Archive</button>'}
-    <button class="sbtn danger" id="seldel">🗑 Delete</button>`;
+    ${btns}<button class="sbtn danger" id="seldel" aria-label="Delete">🗑</button>`;
   $('#selx').onclick = () => { S.sel.clear(); renderHeader(); renderList(); };
-  if ($('#arch')) $('#arch').onclick = () => bulkUpdate({ archived: true }, 'Archived');
-  if ($('#unarch')) $('#unarch').onclick = () => bulkUpdate({ archived: false }, 'Moved back to home');
+  if ($('#startp')) $('#startp').onclick = startSelected;
+  if ($('#arch')) $('#arch').onclick = archiveSelected;
+  if ($('#unarch')) $('#unarch').onclick = unarchiveSelected;
   $('#seldel').onclick = bulkDelete;
 }
 
-async function bulkUpdate(fields, msg) {
-  const ids = [...S.sel];
-  const { error } = await sb.from('crochet_patterns').update(fields).in('id', ids);
-  if (error) return toast(error.message);
-  S.patterns.forEach(p => { if (S.sel.has(p.id)) Object.assign(p, fields); });
-  toast(`${msg}: ${ids.length} pattern${ids.length > 1 ? 's' : ''}`);
+/* Saves a change to every selected pattern; shows a pop-up if it fails */
+async function updateSelected(fields, onlyWhere) {
+  let q = sb.from('crochet_patterns').update(fields).in('id', [...S.sel]);
+  if (onlyWhere) q = onlyWhere(q);
+  const { data, error } = await q.select('id');
+  if (error) { alert("Couldn't save: " + error.message); return null; }
+  (data || []).forEach(r => Object.assign(S.patterns.find(p => p.id === r.id) || {}, fields));
+  return data || [];
+}
+
+function doneSelecting(msg) {
+  const n = S.sel.size;
+  toast(`${msg}: ${n} pattern${n > 1 ? 's' : ''}`);
   S.sel.clear();
   renderHeader();
   renderList();
+}
+
+async function startSelected() {
+  const now = new Date().toISOString();
+  if (!(await updateSelected({ status: 'in_progress', updated_at: now }))) return;
+  await updateSelected({ started_on: today() }, q => q.is('started_on', null));
+  doneSelecting('Moved to In Progress');
+}
+
+async function archiveSelected() {
+  if (!(await updateSelected({ archived: true }))) return;
+  doneSelecting('Archived');
+}
+
+async function unarchiveSelected() {
+  if (!(await updateSelected({ archived: false }))) return;
+  // finished projects go back to Want to Make, in case you make them again
+  await updateSelected({ status: 'wishlist' }, q => q.eq('status', 'finished'));
+  doneSelecting('Moved back to home');
 }
 
 async function bulkDelete() {
   const ids = [...S.sel];
   if (!confirm(`Delete ${ids.length} pattern${ids.length > 1 ? 's' : ''} and all progress? This cannot be undone.`)) return;
   const { error } = await sb.from('crochet_patterns').delete().in('id', ids);
-  if (error) return toast(error.message);
+  if (error) return alert("Couldn't delete: " + error.message);
   S.patterns = S.patterns.filter(p => !S.sel.has(p.id));
   toast('Deleted');
   S.sel.clear();
