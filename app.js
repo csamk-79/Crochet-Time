@@ -7,8 +7,8 @@ const sb = supabase.createClient(SB_URL, SB_KEY, {
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
-const S = { user: null, patterns: [], filter: 'in_progress', q: '', cat: '', sel: new Set() };
-const STATUSES = [['in_progress', 'In Progress'], ['wishlist', 'Wishlist'], ['finished', 'Finished']];
+const S = { user: null, patterns: [], filter: localStorage.getItem('crochet-tab') || 'wishlist', q: '', cat: '', sel: new Set() };
+const TABS = [['wishlist', 'Want to Make'], ['in_progress', 'In Progress'], ['archived', '📦 Archived']];
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,7 +110,6 @@ async function showEdit(id) {
     <label>Pattern link <span class="small muted">(paste it, then tap Fill in)</span><input id="f_url" type="url" value="${esc(p.source_url)}" placeholder="https://"></label>
     <button class="btn" id="fill">✨ Fill in from link</button>
     <label>Name<input id="f_title" value="${esc(p.title)}"></label>
-    <label>Status<select id="f_status">${STATUSES.map(([k, l]) => opt(k, p.status, l)).join('')}</select></label>
     <div class="flabel">Categories <span class="small muted">(tap to pick one or more)</span></div>
     <div class="chips" id="f_cats"></div>
     <label>Tags <span class="small muted">(extra words to search by, commas between)</span><input id="f_tags" value="${esc((p.tags || []).join(', '))}"></label>
@@ -203,7 +202,6 @@ async function savePattern(id, old, oldSteps) {
   const fail = msg => { toast(msg); btn.disabled = false; };
   const rec = {
     title: $('#f_title').value.trim() || 'Untitled pattern',
-    status: $('#f_status').value,
     categories: [...editCats],
     tags: $('#f_tags').value.split(',').map(t => t.trim()).filter(Boolean),
     hook_size: $('#f_hook').value.trim(),
@@ -214,11 +212,11 @@ async function savePattern(id, old, oldSteps) {
     notes: $('#f_notes').value.trim(),
     updated_at: new Date().toISOString()
   };
-  if (rec.status === 'in_progress' && !old.started_on) rec.started_on = today();
-  if (rec.status === 'finished' && !old.finished_on) rec.finished_on = today();
-
   let pid = id;
   if (id === 'new') {
+    rec.status = 'wishlist'; // new patterns always start in Want to Make
+    S.filter = 'wishlist';
+    localStorage.setItem('crochet-tab', 'wishlist');
     const r = await sb.from('crochet_patterns').insert(rec).select().single();
     if (r.error) return fail(r.error.message);
     pid = r.data.id;
