@@ -69,7 +69,7 @@ function renderPattern() {
     <ol class="steps">${V.steps.map((s, i) => s.is_heading
       ? `<li class="heading">${esc(s.body)}</li>`
       : stepHtml(s, i, ++n, i === cur)).join('')}</ol>
-    ${pr.t && pr.d === pr.t && p.status !== 'finished' ? '<button class="btn primary" id="finish">🎉 Mark pattern finished</button>' : ''}
+    ${!p.archived && p.status !== 'finished' ? '<button class="btn primary" id="finish">✅ Finished</button>' : ''}
     ${pr.d ? '<button class="btn" id="restart">Start over (clear all checkmarks)</button>' : ''}
     ${p.notes ? `<div class="card"><b>Notes</b><p class="pre">${esc(p.notes)}</p></div>` : ''}
   </div>`;
@@ -79,7 +79,7 @@ function renderPattern() {
     e.target.checked ? startWake() : stopWake();
   };
   $('.steps').onclick = onStepTap;
-  if ($('#finish')) $('#finish').onclick = () => setStatus('finished');
+  if ($('#finish')) $('#finish').onclick = finishPattern;
   if ($('#restart')) $('#restart').onclick = restart;
   const c = document.querySelector('.step.current');
   if (c && !V.scrolled) { c.scrollIntoView({ block: 'center' }); V.scrolled = true; }
@@ -168,6 +168,17 @@ async function setStatus(status, quiet) {
   Object.assign(V.p, rec);
   if (!quiet) toast(status === 'finished' ? 'Finished! 🎉' : 'Updated');
   renderPattern();
+}
+
+/* Finished button: marks the project done and moves it to Archived */
+async function finishPattern() {
+  if (!confirm('Finished this project? 🎉 It will move to Archived.')) return;
+  const rec = { status: 'finished', archived: true, updated_at: new Date().toISOString() };
+  if (!V.p.finished_on) rec.finished_on = today();
+  const { error } = await sb.from('crochet_patterns').update(rec).eq('id', V.p.id);
+  if (error) return alert("Couldn't save: " + error.message);
+  toast('Finished! 🎉 Moved to Archived');
+  location.hash = '';
 }
 
 async function restart() {
