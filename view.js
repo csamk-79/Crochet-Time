@@ -1,0 +1,182 @@
+// ===== My Crochet: view.js (working on a pattern: steps, counters, keep-awake) =====
+let V = null; // { p: pattern, steps: [...], focus: step index or null }
+
+async function showPattern(id) {
+  app.innerHTML = `<p class="muted center pad">Loading…</p>`;
+  const [r, s] = await Promise.all([
+    sb.from('crochet_patterns').select('*').eq('id', id).single(),
+    sb.from('crochet_steps').select('*').eq('pattern_id', id).order('position')
+  ]);
+  if (r.error) { app.innerHTML = `<p class="center pad">Couldn't load: ${esc(r.error.message)}</p>`; return; }
+  V = { p: r.data, steps: s.data || [], focus: null, scrolled: false };
+  renderPattern();
+  if (wakeWanted()) startWake();
+}
+
+function firstOpen() { return V.steps.findIndex(s => !s.is_heading && !s.done); }
+function curIndex() {
+  const f = V.focus;
+  return (f !== null && V.steps[f] && !V.steps[f].done) ? f : firstOpen();
+}
+
+/* Reads a step's text for row ranges, stitch counts and repeats */
+function stepInfo(t) {
+  const o = {};
+  let m = t.match(/^\s*(?:rows?|rnds?|rounds?|r)\s*(\d+)\s*(?:-|–|to)\s*(\d+)/i);
+  if (m && +m[2] > +m[1]) { o.rowStart = +m[1]; o.rows = +m[2] - +m[1] + 1; }
+  m = t.match(/[(\[]\s*(\d+)\s*(?:sts?|stitches|sc|hdc|dc)?\s*[)\]]\s*\.?\s*$/i);
+  if (m) o.sts = +m[1];
+  if (/\*|\brepeat\b|\brep\b|\btimes\b/i.test(t)) {
+    o.rep = true;
+    m = t.match(/(\d+)\s*(?:more\s+)?times/i) || t.match(/\*[^*]*\*\s*(?:x|×)\s*(\d+)/i);
+    if (m) o.repTarget = +m[1];
+  }
+  return o;
+}
+
+function metaLine(p) {
+  const bits = [];
+  if (p.hook_size) bits.push('🪝 ' + esc(p.hook_size));
+  if (p.yarn_weight) bits.push(esc(p.yarn_weight));
+  if (p.yarn) bits.push('🧶 ' + esc(p.yarn));
+  if (p.terms === 'UK') bits.push('UK terms');
+  const dates = [];
+  if (p.started_on) dates.push('Started ' + p.started_on);
+  if (p.finished_on) dates.push('Finished ' + p.finished_on);
+  return (bits.length ? `<div class="meta-line">${bits.join(' · ')}</div>` : '') +
+    (dates.length ? `<div class="meta-line">${dates.join(' · ')}</div>` : '');
+}
+
+function renderPattern() {
+  const p = V.p, pr = progress(V.steps), cur = curIndex();
+  const url = safeUrl(p.source_url);
+  let n = 0;
+  app.innerHTML = `<header class="top"><a class="icon" href="#" aria-label="Back">←</a>
+    <h1 class="ellip">${esc(p.title)}</h1><a class="icon" href="#edit/${p.id}" aria-label="Edit">✏️</a></header>
+  <div class="wrap">
+    <div class="card">
+      ${pr.t ? `<div class="bar"><i style="width:${pr.pct}%"></i></div><div class="small muted">${pr.d} of ${pr.t} steps done · ${pr.pct}%</div>` : ''}
+      ${metaLine(p)}
+      <label class="switch"><input type="checkbox" id="wake" ${wakeWanted() ? 'checked' : ''}> Keep screen awake</label>
+      ${url ? `<a class="small" href="${esc(url)}" target="_blank" rel="noopener">Open original pattern ↗</a>` : ''}
+    </div>
+    ${V.steps.length ? '' : '<p class="muted center pad">No steps yet. Tap ✏️ to add the instructions.</p>'}
+    <ol class="steps">${V.steps.map((s, i) => s.is_heading
+      ? `<li class="heading">${esc(s.body)}</li>`
+      : stepHtml(s, i, ++n, i === cur)).join('')}</ol>
+    ${pr.t && pr.d === pr.t && p.status !== 'finished' ? '<button class="btn primary" id="finish">🎉 Mark pattern finished</button>' : ''}
+    ${pr.d ? '<button class="btn" id="restart">Start over (clear all checkmarks)</button>' : ''}
+    ${p.notes ? `<div class="card"><b>Notes</b><p class="pre">${esc(p.notes)}</p></div>` : ''}
+  </div>`;
+
+  $('#wake').onchange = e => {
+    localStorage.setItem('crochet-wake', e.target.checked ? 'on' : 'off');
+    e.target.checked ? startWake() : stopWake();
+  };
+  $('.steps').onclick = onStepTap;
+  if ($('#finish')) $('#finish').onclick = () => setStatus('finished');
+  if ($('#restart')) $('#restart').onclick = restart;
+  const c = document.querySelector('.step.current');
+  if (c && !V.scrolled) { c.scrollIntoView({ block: 'center' }); V.scrolled = true; }
+}
+
+function stepHtml(s, i, num, isCur) {
+  return `<li class="step ${s.done ? 'done' : ''} ${isCur ? 'current' : ''}" data-i="${i}">
+    <button class="check" data-act="done" aria-label="Mark step ${num} done">${s.done ? '✓' : num}</button>
+    <div class="sbody"><div class="stext" data-act="focus">${esc(s.body)}</div>
+    ${isCur ? counterHtml(s, stepInfo(s.body)) : ''}</div></li>`;
+}
+
+function counterHtml(s, o) {
+  const rowsLeft = o.rows && s.row_count < o.rows;
+  return `<div class="counters">
+    <div class="ctr"><div class="clabel">Rows done${o.rows ? ` · ${s.row_count} of ${o.rows}` : ''}</div>
+      <div class="cbtns"><button class="cb" data-act="row-" aria-label="Row minus">−</button>
+      <span class="cnum">${s.row_count}</span>
+      <button class="cb plus" data-act="row+" aria-label="Row plus">+</button></div>
+      ${rowsLeft ? `<div class="small muted">Now working row ${o.rowStart + s.row_count}</div>` : ''}
+      ${o.rows && !rowsLeft ? `<div class="small ok">All ${o.rows} rows done! Tap the circle to check off this step.</div>` : ''}
+    </div>
+    ${o.rep ? `<div class="ctr"><div class="clabel">Repeats this row${o.repTarget ? ` · ${s.repeat_count} of ${o.repTarget}` : ''}</div>
+      <div class="cbtns"><button class="cb" data-act="rep-" aria-label="Repeat minus">−</button>
+      <span class="cnum">${s.repeat_count}</span>
+      <button class="cb plus" data-act="rep+" aria-label="Repeat plus">+</button></div></div>` : ''}
+    ${o.sts ? `<div class="target">🎯 Should end with ${o.sts} stitches</div>` : ''}
+    <button class="link" data-act="zero">Reset counters</button>
+  </div>`;
+}
+
+function onStepTap(e) {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const i = +b.closest('.step').dataset.i;
+  const s = V.steps[i];
+  const act = b.dataset.act;
+  if (act === 'done') {
+    s.done = !s.done;
+    if (s.done && V.focus === i) {
+      const next = V.steps.findIndex((x, j) => j > i && !x.is_heading && !x.done);
+      V.focus = next >= 0 ? next : null;
+    }
+    if (s.done && V.p.status === 'wishlist') setStatus('in_progress', true);
+  } else if (act === 'focus') {
+    if (s.done) return;
+    V.focus = i;
+  } else if (act === 'row+') { s.row_count++; s.repeat_count = 0; }
+  else if (act === 'row-') { s.row_count = Math.max(0, s.row_count - 1); }
+  else if (act === 'rep+') { s.repeat_count++; }
+  else if (act === 'rep-') { s.repeat_count = Math.max(0, s.repeat_count - 1); }
+  else if (act === 'zero') { s.row_count = 0; s.repeat_count = 0; }
+  if (act !== 'focus') { saveStep(s); if (navigator.vibrate) navigator.vibrate(12); }
+  renderPattern();
+}
+
+/* Saves a step shortly after the last tap, so fast counting doesn't flood the database */
+const saveTimers = {};
+function saveStep(s) {
+  clearTimeout(saveTimers[s.id]);
+  saveTimers[s.id] = setTimeout(async () => {
+    const { error } = await sb.from('crochet_steps')
+      .update({ done: s.done, row_count: s.row_count, repeat_count: s.repeat_count }).eq('id', s.id);
+    if (error) return toast('Not saved: ' + error.message);
+    sb.from('crochet_patterns').update({ updated_at: new Date().toISOString() }).eq('id', s.pattern_id).then(() => {});
+  }, 500);
+}
+
+async function setStatus(status, quiet) {
+  const rec = { status, updated_at: new Date().toISOString() };
+  if (status === 'in_progress' && !V.p.started_on) rec.started_on = today();
+  if (status === 'finished' && !V.p.finished_on) rec.finished_on = today();
+  const { error } = await sb.from('crochet_patterns').update(rec).eq('id', V.p.id);
+  if (error) return toast(error.message);
+  Object.assign(V.p, rec);
+  if (!quiet) toast(status === 'finished' ? 'Finished! 🎉' : 'Updated');
+  renderPattern();
+}
+
+async function restart() {
+  if (!confirm('Clear all checkmarks and counters for this pattern?')) return;
+  const { error } = await sb.from('crochet_steps').update({ done: false, row_count: 0, repeat_count: 0 }).eq('pattern_id', V.p.id);
+  if (error) return toast(error.message);
+  V.steps.forEach(s => { s.done = false; s.row_count = 0; s.repeat_count = 0; });
+  V.focus = null; V.scrolled = false;
+  renderPattern();
+}
+
+/* ---------- Keep screen awake ---------- */
+let wakeLock = null;
+function wakeWanted() { return localStorage.getItem('crochet-wake') !== 'off'; }
+async function startWake() {
+  try {
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { /* not allowed right now */ }
+}
+function stopWake() { if (wakeLock) { wakeLock.release(); wakeLock = null; } }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && location.hash.startsWith('#p/') && wakeWanted()) startWake();
+});
+
+start();
