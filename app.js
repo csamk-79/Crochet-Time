@@ -56,6 +56,8 @@ function route() {
   const [page, id] = location.hash.slice(1).split('/');
   if (page === 'p' && id) return showPattern(id);
   if (page === 'edit' && id) return showEdit(id);
+  if (page === 'pdf' && id) return showPdf(id);
+  if (page === 'share') return showShared();
   if (page === 'settings') return showSettings();
   showHome();
 }
@@ -85,13 +87,28 @@ function parseSteps(text) {
 }
 
 let editCats = new Set();
+let pendingPdf = null, removePdf = false;
+
+/* The PDF part of the entry page: attach, replace or remove */
+function renderPdfBox(p) {
+  const has = pendingPdf || (p.pdf_path && !removePdf);
+  $('#pdfbox').innerHTML = has
+    ? `<div class="pdfrow">📄 <span class="ellip">${esc(pendingPdf ? pendingPdf.name : 'PDF attached')}</span>
+        <button type="button" class="sbtn" id="pdfrep">Replace</button>
+        <button type="button" class="sbtn danger" id="pdfrm">Remove</button></div>`
+    : '<button type="button" class="btn" id="pdfadd">📄 Attach a downloaded PDF</button>';
+  const pick = () => $('#pdfin').click();
+  if ($('#pdfadd')) $('#pdfadd').onclick = pick;
+  if ($('#pdfrep')) $('#pdfrep').onclick = pick;
+  if ($('#pdfrm')) $('#pdfrm').onclick = () => { pendingPdf = null; removePdf = true; renderPdfBox(p); };
+}
 function renderCats() {
   $('#f_cats').innerHTML = allCategories([...editCats]).map(c =>
     `<button type="button" class="chipbtn ${editCats.has(c) ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('') +
     '<button type="button" class="chipbtn add" id="addcat">+ New</button>';
 }
 
-async function showEdit(id) {
+async function showEdit(id, preset) {
   let p = { title: '', status: 'wishlist', tags: [], categories: [], hook_size: '', yarn: '', yarn_weight: '', terms: 'US', source_url: '', notes: '' };
   let steps = [];
   if (id !== 'new') {
@@ -103,12 +120,19 @@ async function showEdit(id) {
     steps = s.data || [];
   }
   editCats = new Set(p.categories || []);
+  pendingPdf = preset?.pdf || null;
+  removePdf = false;
+  if (preset?.url) p.source_url = preset.url;
+  if (preset?.title && !p.title) p.title = preset.title;
   const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
   app.innerHTML = `<header class="top"><a class="icon" href="${id === 'new' ? '#' : '#p/' + id}" aria-label="Back">←</a>
     <h1>${id === 'new' ? 'New pattern' : 'Edit pattern'}</h1><span class="icon"></span></header>
   <div class="wrap form">
     <label>Pattern link <span class="small muted">(paste it, then tap Fill in)</span><input id="f_url" type="url" value="${esc(p.source_url)}" placeholder="https://"></label>
     <button class="btn" id="fill">✨ Fill in from link</button>
+    <div class="flabel">Pattern PDF <span class="small muted">(for patterns you've downloaded)</span></div>
+    <div id="pdfbox"></div>
+    <input type="file" id="pdfin" accept="application/pdf,.pdf" hidden>
     <label>Name<input id="f_title" value="${esc(p.title)}"></label>
     <div class="flabel">Categories <span class="small muted">(tap to pick one or more)</span></div>
     <div class="chips" id="f_cats"></div>
@@ -126,6 +150,15 @@ async function showEdit(id) {
     ${id !== 'new' ? '<button class="btn danger" id="del">Delete pattern</button>' : ''}
   </div>`;
   renderCats();
+  renderPdfBox(p);
+  $('#pdfin').onchange = e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    pendingPdf = f;
+    removePdf = false;
+    if (!$('#f_title').value.trim()) $('#f_title').value = f.name.replace(/\.pdf$/i, '');
+    renderPdfBox(p);
+  };
   $('#f_cats').onclick = e => {
     const b = e.target.closest('.chipbtn');
     if (!b) return;
@@ -140,7 +173,8 @@ async function showEdit(id) {
   };
   $('#save').onclick = () => savePattern(id, p, steps);
   $('#fill').onclick = fillFromLink;
-  if ($('#del')) $('#del').onclick = () => deletePattern(id);
+  if ($('#del')) $('#del').onclick = () => deletePattern(id, p.pdf_path);
+  if (preset?.url) fillFromLink();
 }
 
 /* Words in a pattern's name that suggest a category */
@@ -199,7 +233,7 @@ async function fillFromLink() {
 async function savePattern(id, old, oldSteps) {
   const btn = $('#save');
   btn.disabled = true;
-  const fail = msg => { toast(msg); btn.disabled = false; };
+  const fail = msg => { toast(msg); btn.disabled = false; btn.textContent = 'Save'; };
   const rec = {
     title: $('#f_title').value.trim() || 'Untitled pattern',
     categories: [...editCats],
@@ -223,6 +257,22 @@ async function savePattern(id, old, oldSteps) {
   } else {
     const r = await sb.from('crochet_patterns').update(rec).eq('id', id);
     if (r.error) return fail(r.error.message);
+  }
+
+  // Upload a new PDF, or remove the old one
+  if (pendingPdf || removePdf) {
+    btn.textContent = pendingPdf ? 'Uploading PDF…' : 'Saving…';
+    let newPath = null;
+    if (pendingPdf) {
+      newPath = `${S.user.id}/${pid}/pattern-${Date.now()}.pdf`;
+      const up = await sb.storage.from('crochet').upload(newPath, pendingPdf, { contentType: 'application/pdf' });
+      if (up.error) return fail('PDF not uploaded: ' + up.error.message);
+    }
+    const r2 = await sb.from('crochet_patterns').update({ pdf_path: newPath, pdf_pos: null, pdf_rows: 0 }).eq('id', pid);
+    if (r2.error) return fail(r2.error.message);
+    if (old.pdf_path) sb.storage.from('crochet').remove([old.pdf_path]);
+    pendingPdf = null;
+    removePdf = false;
   }
 
   // Replace steps only if the instructions changed; keep checkmarks, counters and your place on unchanged lines
@@ -253,10 +303,11 @@ async function savePattern(id, old, oldSteps) {
   location.hash = '#p/' + pid;
 }
 
-async function deletePattern(id) {
+async function deletePattern(id, pdfPath) {
   if (!confirm('Delete this pattern and all its progress? This cannot be undone.')) return;
   const { error } = await sb.from('crochet_patterns').delete().eq('id', id);
   if (error) return toast(error.message);
+  if (pdfPath) sb.storage.from('crochet').remove([pdfPath]);
   location.hash = '';
 }
 
