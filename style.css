@@ -88,3 +88,20 @@ button.icon{background:none;border:0;cursor:pointer}
 .pdfbar .cb{width:50px;height:50px;font-size:22px}
 .pdfbar .cnum{min-width:44px;font-size:28px}
 .pdfbar .cb.plus{flex:1;font-size:18px;font-weight:700}
+/* Add pattern from: Link · Photo · PDF */
+.srctiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.srctile{height:104px;border-radius:16px;border:1px solid var(--pri);background:var(--pri2);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:600}
+.srctile svg{color:var(--pri)}
+.srcline{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:8px 0;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+.srcicon{color:var(--pri);display:flex}
+.srctext{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.form .srcline input{flex:1;min-width:0;margin:0;padding:9px 10px}
+.srcadd{margin:4px 0 0}
+.srcadd .link{font-weight:600}
+#srcstatus{min-height:4px;margin:4px 0}
+.bad{color:var(--bad)}
+.form details{border-top:1px solid var(--line);margin-top:6px}
+.form summary{list-style:none;cursor:pointer;padding:14px 0;font-weight:600;color:var(--pri)}
+.form summary::-webkit-details-marker{display:none}
+.form summary::before{content:'▸ '}
+.form details[open] summary::before{content:'▾ '}
