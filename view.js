@@ -65,7 +65,10 @@ function renderPattern() {
       <label class="switch"><input type="checkbox" id="wake" ${wakeWanted() ? 'checked' : ''}> Keep screen awake</label>
       ${url ? `<a class="small" href="${esc(url)}" target="_blank" rel="noopener">Open original pattern ↗</a>` : ''}
     </div>
-    ${V.steps.length ? '' : '<p class="muted center pad">No steps yet. Tap ✏️ to add the instructions.</p>'}
+    ${p.pdf_path ? `<a class="btn primary" href="#pdf/${p.id}">📄 Open pattern PDF</a>` : ''}
+    ${V.steps.length ? '' : p.pdf_path
+      ? '<p class="muted center small">This pattern is a PDF. To use the step checklist too, tap ✏️ and add the steps.</p>'
+      : '<p class="muted center pad">No steps yet. Tap ✏️ to add the instructions.</p>'}
     <ol class="steps">${V.steps.map((s, i) => s.is_heading
       ? `<li class="heading">${esc(s.body)}</li>`
       : stepHtml(s, i, ++n, i === cur)).join('')}</ol>
@@ -204,7 +207,7 @@ async function startWake() {
 }
 function stopWake() { if (wakeLock) { wakeLock.release(); wakeLock = null; } }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && location.hash.startsWith('#p/') && wakeWanted()) startWake();
+  if (document.visibilityState === 'visible' && /^#(p|pdf)\//.test(location.hash) && wakeWanted()) startWake();
 });
 
 start();
