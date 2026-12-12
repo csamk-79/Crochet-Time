@@ -75,3 +75,16 @@ a{color:var(--pri)}
 .chipbtn{padding:8px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:14px}
 .chipbtn.on{background:var(--pri);border-color:var(--pri);color:#fff}
 .chipbtn.add{border-style:dashed;color:var(--pri)}
+/* PDF */
+a.btn{text-align:center;text-decoration:none}
+button.icon{background:none;border:0;cursor:pointer}
+.pdfrow{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.pdfrow .ellip{flex:1;min-width:0}
+#pdfwrap{overflow-x:auto;padding:8px 8px 110px}
+#pdfinner{position:relative;margin:0 auto}
+#pages canvas{display:block;margin:0 0 4px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+#hl{position:absolute;left:0;right:0;top:40px;background:rgba(255,214,0,.35);border-top:2px solid rgba(230,160,0,.9);border-bottom:2px solid rgba(230,160,0,.9);touch-action:none;cursor:ns-resize}
+.pdfbar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);z-index:6}
+.pdfbar .cb{width:50px;height:50px;font-size:22px}
+.pdfbar .cnum{min-width:44px;font-size:28px}
+.pdfbar .cb.plus{flex:1;font-size:18px;font-weight:700}
