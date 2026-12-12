@@ -87,7 +87,7 @@ function parseSteps(text) {
 }
 
 let editCats = new Set();
-let pendingPdf = null, removePdf = false;
+let pendingPdf = null, removePdf = false, editP = {};
 
 /* The PDF part of the entry page: attach, replace or remove */
 function renderPdfBox(p) {
@@ -120,6 +120,7 @@ async function showEdit(id, preset) {
     steps = s.data || [];
   }
   editCats = new Set(p.categories || []);
+  editP = p;
   pendingPdf = preset?.pdf || null;
   removePdf = false;
   if (preset?.url) p.source_url = preset.url;
@@ -130,6 +131,8 @@ async function showEdit(id, preset) {
   <div class="wrap form">
     <label>Pattern link <span class="small muted">(paste it, then tap Fill in)</span><input id="f_url" type="url" value="${esc(p.source_url)}" placeholder="https://"></label>
     <button class="btn" id="fill">✨ Fill in from link</button>
+    <button class="btn" id="scan">📷 Scan a page (photo, picture or scanned PDF)</button>
+    <input type="file" id="scanin" accept="image/*,application/pdf,.pdf" multiple hidden>
     <div class="flabel">Pattern PDF <span class="small muted">(for patterns you've downloaded)</span></div>
     <div id="pdfbox"></div>
     <input type="file" id="pdfin" accept="application/pdf,.pdf" hidden>
@@ -173,6 +176,8 @@ async function showEdit(id, preset) {
   };
   $('#save').onclick = () => savePattern(id, p, steps);
   $('#fill').onclick = fillFromLink;
+  $('#scan').onclick = () => $('#scanin').click();
+  $('#scanin').onchange = e => { scanPages([...e.target.files]); e.target.value = ''; };
   if ($('#del')) $('#del').onclick = () => deletePattern(id, p.pdf_path);
   if (preset?.url) fillFromLink();
 }
