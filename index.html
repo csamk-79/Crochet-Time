@@ -7,24 +7,31 @@
 <meta name="theme-color" content="#a34d7a">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <style>[hidden]{display:none !important}</style>
 <script>
 (function(){var t=localStorage.getItem('crochet-theme')||'system';
 var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
 document.documentElement.dataset.theme=d?'dark':'light';})();
+window.addEventListener('error', function (e) {
+  var d = document.createElement('div');
+  d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99;background:#c0392b;color:#fff;padding:10px;font:14px sans-serif';
+  d.textContent = 'Error: ' + e.message + ' (' + (e.filename || '').split('/').pop().split('?')[0] + ' line ' + e.lineno + ')';
+  d.onclick = function () { d.remove(); };
+  document.body.appendChild(d);
+});
 </script>
 </head>
 <body>
 <div id="app"><p class="muted center pad">Loading…</p></div>
 <div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=9"></script>
-<script src="home.js?v=9"></script>
-<script src="pdfview.js?v=9"></script>
-<script src="edit.js?v=9"></script>
-<script src="scan.js?v=9"></script>
-<script src="view.js?v=9"></script>
+<script src="app.js?v=10"></script>
+<script src="home.js?v=10"></script>
+<script src="pdfview.js?v=10"></script>
+<script src="edit.js?v=10"></script>
+<script src="scan.js?v=10"></script>
+<script src="view.js?v=10"></script>
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
