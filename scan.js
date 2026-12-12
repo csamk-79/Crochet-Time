@@ -1,4 +1,4 @@
-// ===== My Crochet: scan.js (read a scanned or photographed pattern page and fill in the form) =====
+// ===== My Crochet: scan.js (read text from photos, scans and PDFs, and sort it into the form) =====
 let ocrReady = null;
 function loadOcr() {
   if (!ocrReady) ocrReady = new Promise((res, rej) => {
@@ -33,21 +33,18 @@ async function filesToImages(files) {
   return out;
 }
 
+/* Reads the text in pictures (or a scanned PDF) and fills in the form; returns how many fields it filled */
 async function scanPages(files) {
-  if (!files.length) return;
-  const btn = $('#scan');
-  const label = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Getting ready…';
   let worker;
   try {
+    setSrcStatus('Getting the page reader ready…');
     await loadOcr();
     const images = await filesToImages(files);
     let page = 0;
     worker = await Tesseract.createWorker('eng', 1, {
       logger: m => {
         if (m.status === 'recognizing text') {
-          btn.textContent = `Reading page ${page}/${images.length}… ${Math.round(m.progress * 100)}%`;
+          setSrcStatus(`Reading page ${page} of ${images.length}… ${Math.round(m.progress * 100)}%`);
         }
       }
     });
@@ -57,19 +54,12 @@ async function scanPages(files) {
       const { data } = await worker.recognize(img);
       text += data.text + '\n';
     }
-    fillFromText(text);
-    // keep a scanned PDF attached so you can still see the original page and pictures
-    const pdf = [...files].find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-    if (pdf && !pendingPdf && !(editP.pdf_path && !removePdf)) {
-      pendingPdf = pdf;
-      renderPdfBox(editP);
-    }
+    return fillFromText(text);
   } catch (e) {
-    toast('Could not read the page: ' + (e.message || e));
+    setSrcStatus('Could not read the page: ' + (e.message || e), 'bad');
+    return null;
   } finally {
     if (worker) worker.terminate();
-    btn.disabled = false;
-    btn.textContent = label;
   }
 }
 
@@ -79,29 +69,16 @@ const SCAN_ROW = /^(?:rows?|rnds?|rounds?|r|step)\s*\d+/i;
 function fillFromText(text) {
   const lines = text.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l.length > 1);
   const all = lines.join('\n');
-  const fillIfEmpty = (sel, v) => { if (v && !$(sel).value.trim()) $(sel).value = v; };
-
-  fillIfEmpty('#f_title', guessTitle(lines));
-  fillIfEmpty('#f_hook', findHook(all));
-  fillIfEmpty('#f_weight', findWeight(all));
-  fillIfEmpty('#f_yarn', findYarn(all));
+  let n = fillIfEmpty('#f_title', guessTitle(lines)) + fillIfEmpty('#f_hook', findHook(all)) +
+    fillIfEmpty('#f_weight', findWeight(all)) + fillIfEmpty('#f_yarn', findYarn(all));
   const extras = lines.filter(l => /^(gauge|tension|finished size|size|measurements?|skill level)\b/i.test(l));
-  fillIfEmpty('#f_notes', extras.join('\n'));
-  if (/\bUK\s+(terms|terminology)\b/i.test(all) && !/\bUS\s+(terms|terminology)\b/i.test(all)) $('#f_terms').value = 'UK';
-  if (!editCats.size) {
-    const name = $('#f_title').value;
-    Object.entries(CAT_MATCH).forEach(([c, re]) => { if (re.test(name)) editCats.add(c); });
-    renderCats();
-  }
-
+  n += fillIfEmpty('#f_notes', extras.join('\n'));
+  if (/\bUK\s+(terms|terminology)\b/i.test(all) && !/\bUS\s+(terms|terminology)\b/i.test(all)) { setTerms('UK'); n++; }
+  n += guessCategories();
   const steps = scanSteps(lines);
-  const box = $('#f_steps');
-  const useAll = !steps.length;
-  const newText = useAll ? lines.join('\n') : steps.join('\n');
-  if (!box.value.trim() || confirm('Replace the instructions already in the box?')) box.value = newText;
-  toast(useAll
-    ? "Couldn't spot the rows, so all the page's text is in Instructions. Delete what you don't need, then Save."
-    : `Found ${steps.length} lines. Scanned text can have small mistakes, so look them over, then tap Save.`);
+  // no Row/Rnd lines found: put all the text in Instructions to trim by hand
+  n += fillSteps(steps.length ? steps : lines);
+  return n;
 }
 
 function guessTitle(lines) {
