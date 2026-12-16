@@ -27,7 +27,7 @@ async function showHome() {
       ${used.map(c => `<option value="${esc(c)}" ${S.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
     <div id="list"></div>
-    <p class="small muted center">Tip: press and hold a pattern for more options.</p>
+    <p class="small muted center" id="tip">Tip: press and hold a pattern for more options.</p>
   </div>
   <a class="fab" href="#edit/new" aria-label="Add pattern">+</a>`;
   $('#q').oninput = e => { S.q = e.target.value; renderList(); };
@@ -57,6 +57,10 @@ function visiblePatterns() {
 }
 
 function renderList() {
+  const album = S.filter === 'album';
+  $('.fab').style.display = album || S.sel.size ? 'none' : '';
+  $('#tip').style.display = album ? 'none' : '';
+  if (album) return renderAlbum();
   const list = visiblePatterns();
   const empty = S.q.trim() || S.cat ? 'No matches.'
     : S.filter === 'archived' ? 'No archived patterns yet. Finished projects end up here.'
@@ -176,17 +180,30 @@ async function archiveSelected() {
 }
 
 async function unarchiveSelected() {
+  const finished = S.patterns.filter(p => S.sel.has(p.id) && p.status === 'finished').map(p => p.id);
+  // Make it again: offer to clear the old checkmarks, counters and dates
+  const fresh = finished.length && confirm(`Making ${finished.length > 1 ? 'these' : 'it'} again? Tap OK to start fresh ` +
+    '(clears the old checkmarks, counters and dates). Tap Cancel to keep them.');
   if (!(await updateSelected({ archived: false }))) return;
-  // finished projects go back to Want to Make, in case you make them again
+  // finished projects go back to Want to Make
   await updateSelected({ status: 'wishlist' }, q => q.eq('status', 'finished'));
-  doneSelecting('Moved back to home');
+  if (fresh) {
+    const reset = { focus_step_id: null, pdf_rows: 0, pdf_pos: null, started_on: null, finished_on: null };
+    const a = await sb.from('crochet_steps').update({ done: false, row_count: 0, repeat_count: 0 }).in('pattern_id', finished);
+    const b = await sb.from('crochet_patterns').update(reset).in('id', finished);
+    if (a.error || b.error) alert("Couldn't clear the old progress: " + (a.error || b.error).message);
+    else S.patterns.forEach(p => { if (finished.includes(p.id)) { Object.assign(p, reset); (p.crochet_steps || []).forEach(s => { s.done = false; }); } });
+  }
+  doneSelecting(fresh ? 'Ready to make again' : 'Moved back to home');
 }
 
 async function bulkDelete() {
   const ids = [...S.sel];
-  if (!confirm(`Delete ${ids.length} pattern${ids.length > 1 ? 's' : ''} and all progress? This cannot be undone.`)) return;
+  if (!confirm(`Delete ${ids.length} pattern${ids.length > 1 ? 's' : ''} and all progress? This cannot be undone. (Photos stay in your Album.)`)) return;
   const { error } = await sb.from('crochet_patterns').delete().in('id', ids);
   if (error) return alert("Couldn't delete: " + error.message);
+  const files = S.patterns.filter(p => S.sel.has(p.id) && p.pdf_path).map(p => p.pdf_path);
+  if (files.length) sb.storage.from('crochet').remove(files);
   S.patterns = S.patterns.filter(p => !S.sel.has(p.id));
   toast('Deleted');
   S.sel.clear();
