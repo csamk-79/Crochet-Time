@@ -3,17 +3,24 @@ let V = null; // { p: pattern, steps: [...], focus: step index or null }
 
 async function showPattern(id) {
   app.innerHTML = `<p class="muted center pad">Loading…</p>`;
-  const [r, s] = await Promise.all([
+  const [r, s, ph] = await Promise.all([
     sb.from('crochet_patterns').select('*').eq('id', id).single(),
-    sb.from('crochet_steps').select('*').eq('pattern_id', id).order('position')
+    sb.from('crochet_steps').select('*').eq('pattern_id', id).order('position'),
+    sb.from('crochet_photos').select('*').eq('pattern_id', id).order('created_at')
   ]);
   if (r.error) { app.innerHTML = `<p class="center pad">Couldn't load: ${esc(r.error.message)}</p>`; return; }
-  V = { p: r.data, steps: s.data || [], focus: null, scrolled: false };
+  V = { p: r.data, steps: s.data || [], photos: ph.data || [], focus: null, scrolled: false };
+  await photoUrls(V.photos.map(x => x.path));
   const saved = V.steps.findIndex(x => x.id === r.data.focus_step_id);
   if (saved >= 0) V.focus = saved;
   renderPattern();
   if (wakeWanted()) startWake();
 }
+
+/* A step's text, with blanket-resize numbers swapped in when a new size is picked */
+function bodyFor(s, i) { return V.plan ? adjustText(s.body, V.plan, i) : s.body; }
+function stepText(i) { return stripMarks(bodyFor(V.steps[i], i)); }
+const marksToHtml = h => h.replace(/\uE000/g, '<span class="rs">').replace(/\uE001/g, '</span>');
 
 function firstOpen() { return V.steps.findIndex(s => !s.is_heading && !s.done); }
 function curIndex() {
@@ -55,6 +62,8 @@ function metaLine(p) {
 function renderPattern() {
   const p = V.p, pr = progress(V.steps), cur = curIndex();
   const url = safeUrl(p.source_url);
+  const blanket = isBlanket(p);
+  V.plan = blanket ? resizePlan(p, V.steps) : null;
   let n = 0;
   app.innerHTML = `<header class="top"><a class="icon" href="#" aria-label="Back">←</a>
     <h1 class="ellip">${esc(p.title)}</h1><a class="icon" href="#edit/${p.id}" aria-label="Edit">✏️</a></header>
@@ -63,8 +72,11 @@ function renderPattern() {
       ${pr.t ? `<div class="bar"><i style="width:${pr.pct}%"></i></div><div class="small muted">${pr.d} of ${pr.t} steps done · ${pr.pct}%</div>` : ''}
       ${metaLine(p)}
       <label class="switch"><input type="checkbox" id="wake" ${wakeWanted() ? 'checked' : ''}> Keep screen awake</label>
+      ${p.terms === 'UK' ? `<label class="switch"><input type="checkbox" id="tous" ${showUS(p) ? 'checked' : ''}> Show in US terms</label>` : ''}
+      <button class="link" id="gloss">📖 Stitch glossary</button> <span class="small muted">· tap any abbreviation in a step</span><br>
       ${url ? `<a class="small" href="${esc(url)}" target="_blank" rel="noopener">Open original pattern ↗</a>` : ''}
     </div>
+    ${blanket ? blanketCardHtml(p, V.steps) : ''}
     ${p.pdf_path ? `<a class="btn primary" href="#pdf/${p.id}">📄 Open pattern PDF</a>` : ''}
     ${V.steps.length ? '' : p.pdf_path
       ? '<p class="muted center small">This pattern is a PDF. To use the step checklist too, tap ✏️ and add the steps.</p>'
@@ -73,6 +85,7 @@ function renderPattern() {
       ? `<li class="heading">${esc(s.body)}</li>`
       : stepHtml(s, i, ++n, i === cur)).join('')}</ol>
     ${!p.archived && p.status !== 'finished' ? '<button class="btn primary" id="finish">✅ Finished</button>' : ''}
+    ${patternPhotosHtml(V.photos)}
     ${pr.d ? '<button class="btn" id="restart">Start over (clear all checkmarks)</button>' : ''}
     ${p.notes ? `<div class="card"><b>Notes</b><p class="pre">${esc(p.notes)}</p></div>` : ''}
   </div>`;
@@ -82,6 +95,15 @@ function renderPattern() {
     e.target.checked ? startWake() : stopWake();
   };
   $('.steps').onclick = onStepTap;
+  $('#gloss').onclick = () => showGlossary(p);
+  if ($('#sizecard')) $('#sizecard').onclick = onSizeTap;
+  if ($('#tous')) $('#tous').onchange = e => {
+    localStorage.setItem('crochet-us-' + p.id, e.target.checked ? 'on' : 'off');
+    renderPattern();
+  };
+  $('#ppadd').onclick = () => pickPhotos(p.id, added => { V.photos.push(...added); photoUrls(added.map(x => x.path)).then(renderPattern); });
+  document.querySelectorAll('[data-pi]').forEach(b => b.onclick = () =>
+    showPhoto(V.photos[+b.dataset.pi], () => { V.photos.splice(+b.dataset.pi, 1); renderPattern(); }));
   if ($('#finish')) $('#finish').onclick = finishPattern;
   if ($('#restart')) $('#restart').onclick = restart;
   const c = document.querySelector('.step.current');
@@ -91,8 +113,9 @@ function renderPattern() {
 function stepHtml(s, i, num, isCur) {
   return `<li class="step ${s.done ? 'done' : ''} ${isCur ? 'current' : ''}" data-i="${i}">
     <button class="check" data-act="done" aria-label="Mark step ${num} done">${s.done ? '✓' : num}</button>
-    <div class="sbody"><div class="stext" data-act="focus">${esc(s.body)}</div>
-    ${isCur ? counterHtml(s, stepInfo(s.body)) : ''}</div></li>`;
+    <div class="sbody"><div class="stext" data-act="focus">${marksToHtml(fmtStep(bodyFor(s, i), V.p))}</div>
+    ${s.note ? `<div class="snote" data-act="note">📝 ${esc(s.note)}</div>` : ''}
+    ${isCur ? counterHtml(s, stepInfo(stepText(i))) : ''}</div></li>`;
 }
 
 function counterHtml(s, o) {
@@ -110,16 +133,29 @@ function counterHtml(s, o) {
       <span class="cnum">${s.repeat_count}</span>
       <button class="cb plus" data-act="rep+" aria-label="Repeat plus">+</button></div></div>` : ''}
     ${o.sts ? `<div class="target">🎯 Should end with ${o.sts} stitches</div>` : ''}
-    <button class="link" data-act="zero">Reset counters</button>
+    <div class="ctrlinks"><button class="link" data-act="big">⛶ Big counter</button>
+      <button class="link" data-act="note">📝 ${s.note ? 'Edit note' : 'Add note'}</button>
+      <button class="link" data-act="zero">Reset counters</button></div>
   </div>`;
 }
 
 function onStepTap(e) {
+  const ab = e.target.closest('.ab');
+  if (ab) return explainAbbr(ab.dataset.ab, V.p);
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const i = +b.closest('.step').dataset.i;
   const s = V.steps[i];
   const act = b.dataset.act;
+  if (act === 'big') return showBigCounter(i);
+  if (act === 'note') {
+    const v = prompt('Note for this step (leave empty to remove):', s.note || '');
+    if (v === null) return;
+    s.note = v.trim() || null;
+    sb.from('crochet_steps').update({ note: s.note }).eq('id', s.id)
+      .then(({ error }) => { if (error) toast('Note not saved: ' + error.message); });
+    return renderPattern();
+  }
   if (act === 'done') {
     s.done = !s.done;
     if (s.done && V.focus === i) {
@@ -180,8 +216,16 @@ async function finishPattern() {
   if (!V.p.finished_on) rec.finished_on = today();
   const { error } = await sb.from('crochet_patterns').update(rec).eq('id', V.p.id);
   if (error) return alert("Couldn't save: " + error.message);
-  toast('Finished! 🎉 Moved to Archived');
-  location.hash = '';
+  Object.assign(V.p, rec);
+  const pid = V.p.id;
+  openSheet(`<div class="center"><div class="logo">🎉</div><b>Congratulations!</b>
+      <p class="small muted">It's moved to Archived. Add a photo of your finished project?</p></div>
+    <button class="btn primary" data-sheet="photo">📷 Add a photo</button>
+    <button class="btn" data-sheet="later">Not now</button>`, (v, b, close) => {
+    close();
+    if (v === 'photo') pickPhotos(pid, () => { location.hash = ''; });
+    else location.hash = '';
+  }, () => { location.hash = ''; });
 }
 
 async function restart() {
