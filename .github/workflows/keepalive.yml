@@ -1,0 +1,15 @@
+# Checks in with Supabase every 3 days so the free project doesn't pause from inactivity
+name: Keep Supabase awake
+on:
+  schedule:
+    - cron: '17 14 */3 * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check in with Supabase
+        run: |
+          curl -sS -o /dev/null -w "Supabase answered: %{http_code}\n" \
+            "https://umlhppbviurxugvkvnsb.supabase.co/rest/v1/crochet_patterns?select=id&limit=1" \
+            -H "apikey: sb_publishable_mOaiP39Odmea9DaEhRKg7A_kwhC4rJE"
