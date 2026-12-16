@@ -343,7 +343,8 @@ async function savePattern(id, old, oldSteps) {
       const m = (pool[s.body] || []).shift();
       if (m && m.id === old.focus_step_id) focusAt = i;
       return { pattern_id: pid, position: i, body: s.body, is_heading: s.is_heading,
-        done: m ? m.done : false, row_count: m ? m.row_count : 0, repeat_count: m ? m.repeat_count : 0 };
+        done: m ? m.done : false, row_count: m ? m.row_count : 0,         done: m ? m.done : false, row_count: m ? m.row_count : 0, repeat_count: m ? m.repeat_count : 0,
+        note: m ? m.note || null : null };
     });
     let inserted = [];
     if (rows.length) {
