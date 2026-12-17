@@ -24,7 +24,7 @@ async function showPdf(id) {
   P = { table: 'crochet_patterns', p: r.data, doc: null, zoom: parseFloat(localStorage.getItem('crochet-zoom')) || 1, renderId: 0 };
   app.innerHTML = `<header class="top"><a class="icon" href="#p/${id}" aria-label="Back">←</a>
     <h1 class="ellip">${esc(r.data.title)}</h1>
-    <button class="icon" id="zout" aria-label="Zoom out">➖</button><button class="icon" id="zin" aria-label="Zoom in">➕</button></header>
+    <button class="icon" id="zout" aria-label="Zoom out">➖</button><button class="icon" id="zin" aria-label="Zoom in">➕</button><button class="icon" id="hltog" aria-label="Show or hide the highlight bar">🖍️</button></header>
   <div id="pdfwrap"><div id="pdfinner"><div id="pages"><p class="muted center pad">Opening PDF…</p></div>
     <div id="hl" aria-label="Highlight bar"></div></div></div>
   <div class="pdfbar">
@@ -41,6 +41,7 @@ async function showPdf(id) {
   $('#rplus').onclick = () => setRows((P.p.pdf_rows || 0) + 1);
   $('#rminus').onclick = () => setRows(Math.max(0, (P.p.pdf_rows || 0) - 1));
   wireBar();
+  wireHlToggle();
   if (wakeWanted()) startWake();
   try {
     await loadPdfLib();
@@ -119,6 +120,22 @@ function wireBar() {
   hl.addEventListener('pointermove', e => { if (start) setBarTop(start.top + e.clientY - start.y); });
   hl.addEventListener('pointerup', () => { start = null; saveBar(); });
   hl.addEventListener('pointercancel', () => { start = null; });
+}
+/* 🖍️ button: hide the highlight bar, and bring it back when you need it */
+function hlOn() { return localStorage.getItem('crochet-hl') !== 'off'; }
+function applyHl() {
+  const on = hlOn();
+  ['#hl', '#hup', '#hdown'].forEach(s => { if ($(s)) $(s).hidden = !on; });
+  if ($('#hltog')) $('#hltog').classList.toggle('off', !on);
+}
+function wireHlToggle() {
+  applyHl();
+  $('#hltog').onclick = () => {
+    localStorage.setItem('crochet-hl', hlOn() ? 'off' : 'on');
+    applyHl();
+    if (hlOn()) $('#hl').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    toast(hlOn() ? 'Highlight bar on' : 'Highlight bar hidden. Tap 🖍️ to bring it back.');
+  };
 }
 let barTimer, rowTimer;
 function saveBar() {
