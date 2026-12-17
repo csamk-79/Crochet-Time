@@ -12,10 +12,11 @@ function allCategories(extra) {
 async function showHome() {
   app.innerHTML = `<p class="muted center pad">Loading…</p>`;
   const { data, error } = await sb.from('crochet_patterns')
-    .select('*, crochet_steps(done, is_heading)')
+    .select('*, crochet_steps(done, is_heading), crochet_photos(path, created_at)')
     .order('updated_at', { ascending: false });
   if (error) { app.innerHTML = `<p class="center pad">Couldn't load patterns: ${esc(error.message)}</p>`; return; }
   S.patterns = data;
+  await loadThumbs(data);
   S.sel.clear();
   const used = allCategories().filter(c => S.patterns.some(p => (p.categories || []).includes(c)));
   if (S.cat && !used.includes(S.cat)) S.cat = '';
@@ -72,14 +73,14 @@ function renderList() {
 function card(p) {
   const pr = progress(p.crochet_steps);
   const selecting = S.sel.size > 0, on = S.sel.has(p.id);
-  return `<div class="card pcard ${on ? 'sel' : ''}" data-id="${p.id}">
+  return `<div class="card pcard withthumb ${on ? 'sel' : ''}" data-id="${p.id}">${thumbHtml(p, 'pthumb')}<div class="pinfo">
     <div class="row"><b>${esc(p.title)}</b>
       ${selecting ? `<span class="selmark">${on ? '✓' : ''}</span>` : (p.pdf_path ? '<span class="chip">PDF</span>' : '')}</div>
     ${(p.categories || []).length || (p.tags || []).length ? `<div class="tags">
       ${(p.categories || []).map(c => `<span class="chip">${esc(c)}</span>`).join('')}
       ${(p.tags || []).map(t => `<span class="chip tag">${esc(t)}</span>`).join('')}</div>` : ''}
     ${pr.t ? `<div class="bar"><i style="width:${pr.pct}%"></i></div><div class="small muted">${pr.d} of ${pr.t} steps · ${pr.pct}%</div>` : ''}
-  </div>`;
+  </div></div>`;
 }
 
 /* Tap opens a pattern; press and hold selects it */
@@ -131,7 +132,7 @@ function renderHeader() {
   $('.fab').style.display = n ? 'none' : '';
   if (!n) {
     h.className = 'top';
-    h.innerHTML = `<h1>🧶 My Crochet</h1><a class="sbtn" href="#stitches">🧵 Stitches</a>
+    h.innerHTML = `<h1 class="ellip">🧶 My Crochet</h1><a class="sbtn" href="#photopats">📷 Photos</a><a class="sbtn" href="#stitches">🧵 Stitches</a>
       <a class="icon" href="#settings" aria-label="Settings">⚙️</a>`;
     return;
   }
@@ -203,7 +204,8 @@ async function bulkDelete() {
   if (!confirm(`Delete ${ids.length} pattern${ids.length > 1 ? 's' : ''} and all progress? This cannot be undone. (Photos stay in your Album.)`)) return;
   const { error } = await sb.from('crochet_patterns').delete().in('id', ids);
   if (error) return alert("Couldn't delete: " + error.message);
-  const files = S.patterns.filter(p => S.sel.has(p.id) && p.pdf_path).map(p => p.pdf_path);
+  const files = S.patterns.filter(p => S.sel.has(p.id))
+    .flatMap(p => [p.pdf_path, p.cover_path, ...(p.photo_paths || [])]).filter(Boolean);
   if (files.length) sb.storage.from('crochet').remove(files);
   S.patterns = S.patterns.filter(p => !S.sel.has(p.id));
   toast('Deleted');
