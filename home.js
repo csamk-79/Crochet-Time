@@ -131,7 +131,8 @@ function renderHeader() {
   $('.fab').style.display = n ? 'none' : '';
   if (!n) {
     h.className = 'top';
-    h.innerHTML = `<h1>🧶 My Crochet</h1><a class="icon" href="#settings" aria-label="Settings">⚙️</a>`;
+    h.innerHTML = `<h1>🧶 My Crochet</h1><a class="sbtn" href="#stitches">🧵 Stitches</a>
+      <a class="icon" href="#settings" aria-label="Settings">⚙️</a>`;
     return;
   }
   h.className = 'top selbar';
