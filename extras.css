@@ -57,3 +57,5 @@
 .cthumb{width:56px;height:56px;border-radius:8px;object-fit:cover}
 button.fab{border:0}
 .pgimg{display:block;margin:0 0 4px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+#hltog.off{opacity:.35;filter:grayscale(1)}
+.top .icon{min-width:36px}
