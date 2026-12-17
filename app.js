@@ -63,6 +63,9 @@ function route() {
   if (page === 'stitches') return showStitches();
   if (page === 'stitch' && id) return showStitch(id);
   if (page === 'stitchedit' && id) return showStitchEdit(id);
+  if (page === 'photopats') return showPhotoPats();
+  if (page === 'photopat' && id) return showPhotoPat(id);
+  if (page === 'pphotos' && id) return showPatternPhotos(id);
   if (page === 'settings') return showSettings();
   showHome();
 }
