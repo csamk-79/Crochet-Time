@@ -1,6 +1,7 @@
 // ===== My Crochet: edit.js (add / edit pattern page: Link · Photo · PDF, details, save) =====
 let editP = {}, editCats = new Set(), catsOpen = false;
 let pendingPdf = null, removePdf = false, srcPhoto = null, linkMode = false;
+let coverFile = null, removeCover = false, coverUrl = '', pagePhotos = [], removePages = false;
 
 const ICONS = {
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
@@ -39,6 +40,8 @@ async function showEdit(id, preset) {
   removePdf = false;
   srcPhoto = null;
   linkMode = false;
+  coverFile = null; removeCover = false; coverUrl = p.cover_url || ''; pagePhotos = []; removePages = false;
+  await photoUrls([p.cover_path, ...(p.photo_paths || [])].filter(Boolean));
   if (preset?.url) p.source_url = preset.url;
   if (preset?.title && !p.title) p.title = preset.title;
   const moreOpen = (p.tags || []).length || p.notes || p.terms === 'UK';
@@ -48,9 +51,12 @@ async function showEdit(id, preset) {
     <input type="hidden" id="f_url" value="${esc(p.source_url)}">
     <input type="file" id="photoin" accept="image/*" multiple style="display:none">
     <input type="file" id="pdfin" accept="application/pdf,.pdf" style="display:none">
+    <input type="file" id="coverin" accept="image/*" style="display:none">
     <div id="source"></div>
     <div id="srcstatus" class="small muted"></div>
     <label>Name<input id="f_title" value="${esc(p.title)}" placeholder="e.g. Cozy Bobble Beanie"></label>
+    <div class="flabel">Picture <span class="small muted">(shows on the home page)</span></div>
+    <div id="coverbox"></div>
     <div class="flabel">Categories</div>
     <div class="chips" id="f_cats"></div>
     <div class="two">
@@ -72,15 +78,23 @@ async function showEdit(id, preset) {
     ${id !== 'new' ? '<button class="btn danger" id="del">Delete pattern</button>' : ''}
   </div>`;
   renderSource();
+  renderCover();
   renderCats();
   renderTerms();
 
   $('#photoin').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) photoPicked(f); };
   $('#pdfin').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) pdfPicked(f); };
+  $('#coverin').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) { coverFile = f; removeCover = false; renderCover(); } };
+  $('#coverbox').onclick = e => {
+    const b = e.target.closest('[data-cv]');
+    if (!b) return;
+    if (b.dataset.cv === 'pick') $('#coverin').click();
+    if (b.dataset.cv === 'remove') { coverFile = null; removeCover = true; coverUrl = ''; renderCover(); }
+  };
   $('#f_cats').onclick = onCatTap;
   $('#termsbtns').onclick = e => { const b = e.target.closest('[data-terms]'); if (b) setTerms(b.dataset.terms); };
   $('#save').onclick = () => savePattern(id, p, steps);
-  if ($('#del')) $('#del').onclick = () => deletePattern(id, p.pdf_path);
+  if ($('#del')) $('#del').onclick = () => deletePattern(id, p);
   if (preset?.url) fillFromLink();
   else if (preset?.pdf) pdfPicked(preset.pdf);
 }
@@ -100,7 +114,9 @@ function renderSource() {
     html += line('link', `From <b>${esc(hostOf(url))}</b>`, 'link-change', 'Change');
   }
   if (hasPdf) html += line('pdf', esc(pendingPdf ? pendingPdf.name : 'PDF attached'), 'pdf-remove', 'Remove');
-  if (srcPhoto) html += line('photo', `From photo <b>${esc(srcPhoto)}</b>`, 'photo', 'Change');
+  const savedPages = removePages ? 0 : (editP.photo_paths || []).length;
+  const pageCount = savedPages + pagePhotos.length;
+  if (pageCount) html += line('photo', `${pageCount} pattern photo${pageCount > 1 ? 's' : ''} <span class="small muted">· saved with the pattern</span>`, 'pages-remove', 'Remove');
 
   if (!html) {
     html = `<div class="flabel">Add pattern from</div>
@@ -113,7 +129,7 @@ function renderSource() {
   } else {
     const more = [];
     if (!url && !linkMode) more.push('<button type="button" class="link" data-src="link">Link</button>');
-    more.push('<button type="button" class="link" data-src="photo">Photo</button>');
+    more.push(`<button type="button" class="link" data-src="photo">${pageCount ? 'Another photo' : 'Photo'}</button>`);
     if (!hasPdf) more.push('<button type="button" class="link" data-src="pdf">PDF</button>');
     html += `<div class="srcadd small muted">＋ Add from: ${more.join(' · ')}</div>`;
   }
@@ -141,6 +157,10 @@ function onSourceTap(e) {
   else if (a === 'link-cancel') { linkMode = false; renderSource(); }
   else if (a === 'photo') $('#photoin').click();
   else if (a === 'pdf') $('#pdfin').click();
+  else if (a === 'pages-remove') {
+    if (!confirm('Remove the pattern photos from this pattern? (The steps they filled in stay.)')) return;
+    pagePhotos = []; removePages = true; srcPhoto = null; renderSource(); renderCover();
+  }
   else if (a === 'pdf-remove') { pendingPdf = null; removePdf = true; setSrcStatus(''); renderSource(); }
 }
 
@@ -157,7 +177,9 @@ function doneStatus(n, what) {
 
 async function photoPicked(files) {
   srcPhoto = files.length > 1 ? `${files.length} pictures` : files[0].name;
+  pagePhotos.push(...files);
   renderSource();
+  renderCover();
   const n = await scanPages(files);
   if (n != null) doneStatus(n, files.length > 1 ? 'pictures' : 'photo');
 }
@@ -281,6 +303,7 @@ async function fillFromLink() {
       fillIfEmpty('#f_weight', data.yarn_weight) + fillIfEmpty('#f_yarn', data.yarn) + fillIfEmpty('#f_notes', data.notes);
     if (data.terms === 'UK') { setTerms('UK'); n++; }
     n += guessCategories() + fillSteps(data.steps || []);
+    if (data.image && !coverFile && !editP.cover_path && !coverUrl) { coverUrl = data.image; removeCover = false; renderCover(); n++; }
     doneStatus(n, 'link');
   } catch (e) {
     setSrcStatus('Could not load that link: ' + (e.message || e), 'bad');
@@ -333,6 +356,38 @@ async function savePattern(id, old, oldSteps) {
     removePdf = false;
   }
 
+  // Pattern photos and the picture
+  const media = {}, gone = [];
+  let pages = removePages ? [] : [...(old.photo_paths || [])];
+  if (removePages) gone.push(...(old.photo_paths || []));
+  if (pagePhotos.length) {
+    try { pages.push(...await uploadPages(pagePhotos, pid, btn)); } catch (e) { return fail('Pattern photo not uploaded: ' + (e.message || e)); }
+  }
+  if (removePages || pagePhotos.length) media.photo_paths = pages;
+  let cover = old.cover_path || null;
+  if (coverFile) {
+    btn.textContent = 'Uploading picture…';
+    const path = `${S.user.id}/${pid}/cover-${Date.now()}.jpg`;
+    const up = await sb.storage.from('crochet').upload(path, await shrinkImage(coverFile, 900), { contentType: 'image/jpeg' });
+    if (up.error) return fail('Picture not uploaded: ' + up.error.message);
+    cover = path;
+  } else if (removeCover || (cover && gone.includes(cover))) cover = null;
+  if (cover !== (old.cover_path || null)) {
+    media.cover_path = cover;
+    if (old.cover_path && !(old.photo_paths || []).includes(old.cover_path)) gone.push(old.cover_path);
+  }
+  if (removeCover || coverFile || coverUrl !== (old.cover_url || '')) media.cover_url = coverFile || removeCover ? null : coverUrl || null;
+  // a pattern from a photo uses that photo as its picture, unless it already has one
+  if (!cover && !coverFile && !(media.cover_url ?? old.cover_url) && pages.length && !removeCover) media.cover_path = pages[0];
+  if (Object.keys(media).length) {
+    const r3 = await sb.from('crochet_patterns').update(media).eq('id', pid);
+    if (r3.error) return fail(r3.error.message);
+  }
+  const keepFiles = new Set([media.cover_path, ...pages].filter(Boolean));
+  const toRemove = gone.filter(f => !keepFiles.has(f));
+  if (toRemove.length) sb.storage.from('crochet').remove(toRemove);
+  pagePhotos = []; removePages = false; coverFile = null; removeCover = false;
+
   // Replace steps only if the instructions changed; keep checkmarks, counters and your place on unchanged lines
   const parsed = parseSteps($('#f_steps').value);
   if (parsed.map(s => s.body).join('\n') !== oldSteps.map(s => s.body).join('\n')) {
@@ -343,7 +398,7 @@ async function savePattern(id, old, oldSteps) {
       const m = (pool[s.body] || []).shift();
       if (m && m.id === old.focus_step_id) focusAt = i;
       return { pattern_id: pid, position: i, body: s.body, is_heading: s.is_heading,
-        done: m ? m.done : false, row_count: m ? m.row_count : 0,         done: m ? m.done : false, row_count: m ? m.row_count : 0, repeat_count: m ? m.repeat_count : 0,
+        done: m ? m.done : false, row_count: m ? m.row_count : 0, repeat_count: m ? m.repeat_count : 0,
         note: m ? m.note || null : null };
     });
     let inserted = [];
@@ -362,10 +417,32 @@ async function savePattern(id, old, oldSteps) {
   location.hash = '#p/' + pid;
 }
 
-async function deletePattern(id, pdfPath) {
-  if (!confirm('Delete this pattern and all its progress? This cannot be undone.')) return;
+async function deletePattern(id, p) {
+  if (!confirm('Delete this pattern and all its progress? This cannot be undone. (Finished-project photos stay in your Album.)')) return;
   const { error } = await sb.from('crochet_patterns').delete().eq('id', id);
   if (error) return toast(error.message);
-  if (pdfPath) sb.storage.from('crochet').remove([pdfPath]);
+  const files = [p.pdf_path, p.cover_path, ...(p.photo_paths || [])].filter(Boolean);
+  if (files.length) sb.storage.from('crochet').remove(files);
   location.hash = '';
+}
+
+/* ---------- The pattern's picture ---------- */
+function renderCover() {
+  const box = $('#coverbox');
+  if (!box) return;
+  const pages = removePages ? [] : editP.photo_paths || [];
+  let src = '', label = '';
+  if (coverFile) { src = URL.createObjectURL(coverFile); label = 'New picture'; }
+  else if (!removeCover && editP.cover_path && !(removePages && pages.includes(editP.cover_path))) { src = photoUrlCache[editP.cover_path] || ''; label = 'Picture added'; }
+  else if (!removeCover && coverUrl) { src = safeUrl(coverUrl); label = 'Picture from the link'; }
+  else if (!removeCover && (pages.length || pagePhotos.length)) {
+    src = pages.length ? photoUrlCache[pages[0]] || '' : URL.createObjectURL(pagePhotos[0]);
+    label = 'Your pattern photo';
+  }
+  box.innerHTML = src
+    ? `<div class="coverrow"><img class="cthumb" src="${esc(src)}" alt="" referrerpolicy="no-referrer">
+        <span class="small muted">${label}</span>
+        <button type="button" class="sbtn" data-cv="pick">Change</button>
+        <button type="button" class="sbtn danger" data-cv="remove">Remove</button></div>`
+    : '<button type="button" class="btn" data-cv="pick">📷 Add a picture of the project</button>';
 }
