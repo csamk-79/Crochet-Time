@@ -1,4 +1,5 @@
 // ===== My Crochet: pdfview.js (PDF viewer with highlight bar + row counter, and Android sharing) =====
+// (photo patterns use the same highlight bar and row counter; see photopats.js)
 let P = null; // { p: pattern, doc: PDF, zoom, renderId }
 let pdfLibReady = null;
 
@@ -20,7 +21,7 @@ async function showPdf(id) {
   app.innerHTML = `<p class="muted center pad">Loading…</p>`;
   const r = await sb.from('crochet_patterns').select('id, title, pdf_path, pdf_pos, pdf_rows').eq('id', id).single();
   if (r.error || !r.data.pdf_path) { app.innerHTML = `<p class="center pad">No PDF on this pattern.</p>`; return; }
-  P = { p: r.data, doc: null, zoom: parseFloat(localStorage.getItem('crochet-zoom')) || 1, renderId: 0 };
+  P = { table: 'crochet_patterns', p: r.data, doc: null, zoom: parseFloat(localStorage.getItem('crochet-zoom')) || 1, renderId: 0 };
   app.innerHTML = `<header class="top"><a class="icon" href="#p/${id}" aria-label="Back">←</a>
     <h1 class="ellip">${esc(r.data.title)}</h1>
     <button class="icon" id="zout" aria-label="Zoom out">➖</button><button class="icon" id="zin" aria-label="Zoom in">➕</button></header>
@@ -91,7 +92,7 @@ async function renderPages(first) {
 function setZoom(z) {
   P.zoom = Math.min(3, Math.max(1, z));
   localStorage.setItem('crochet-zoom', P.zoom);
-  renderPages(false);
+  (P.imgs ? renderImgs : renderPages)(false);
 }
 
 /* ---------- Highlight bar ---------- */
@@ -126,7 +127,7 @@ function saveBar() {
     const f = barFrac();
     if (f == null) return;
     P.p.pdf_pos = f;
-    sb.from('crochet_patterns').update({ pdf_pos: f }).eq('id', P.p.id)
+    sb.from(P.table).update({ pdf_pos: f }).eq('id', P.p.id)
       .then(({ error }) => { if (error) toast('Spot not saved: ' + error.message); });
   }, 600);
 }
@@ -136,7 +137,7 @@ function setRows(n) {
   if (navigator.vibrate) navigator.vibrate(12);
   clearTimeout(rowTimer);
   rowTimer = setTimeout(() => {
-    sb.from('crochet_patterns').update({ pdf_rows: n }).eq('id', P.p.id)
+    sb.from(P.table).update({ pdf_rows: n }).eq('id', P.p.id)
       .then(({ error }) => { if (error) toast('Count not saved: ' + error.message); });
   }, 500);
 }
