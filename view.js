@@ -15,6 +15,22 @@ async function showPattern(id) {
   if (saved >= 0) V.focus = saved;
   renderPattern();
   if (wakeWanted()) startWake();
+  fetchLinkPicture(V.p);
+}
+
+/* Patterns added from a link before pictures existed: fetch the website's picture once and save it */
+const pictureTried = new Set();
+async function fetchLinkPicture(p) {
+  if (p.cover_path || p.cover_url || !safeUrl(p.source_url) || pictureTried.has(p.id)) return;
+  pictureTried.add(p.id);
+  try {
+    const { data } = await sb.functions.invoke('import-pattern', { body: { url: p.source_url } });
+    if (!data || !safeUrl(data.image)) return;
+    const { error } = await sb.from('crochet_patterns').update({ cover_url: data.image }).eq('id', p.id);
+    if (error) return;
+    p.cover_url = data.image;
+    if (V && V.p.id === p.id && location.hash === '#p/' + p.id) renderPattern();
+  } catch (e) { /* no picture, that's fine */ }
 }
 
 /* A step's text, with blanket-resize numbers swapped in when a new size is picked */
