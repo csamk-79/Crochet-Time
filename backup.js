@@ -3,7 +3,7 @@ function renderBackupCard() {
   const c = $('#backupcard');
   if (!c) return;
   c.innerHTML = `<b>Backup &amp; restore</b>
-    <p class="small muted">Saves all your patterns, progress, notes, PDFs and photos into one file on your phone.</p>
+    <p class="small muted">Saves all your patterns, progress, notes, PDFs, photos and stitches into one file on your phone.</p>
     <button class="btn" id="bkdown">⬇️ Download backup</button>
     <button class="btn" id="bkup">⬆️ Restore from a backup file</button>
     <input type="file" id="bkin" accept="application/json,.json" style="display:none">`;
@@ -21,14 +21,16 @@ async function backupAll(btn) {
   btn.disabled = true;
   try {
     btn.textContent = 'Gathering your patterns…';
-    const [p, s, ph] = await Promise.all([
+    const [p, s, ph, st] = await Promise.all([
       sb.from('crochet_patterns').select('*'),
       sb.from('crochet_steps').select('*'),
-      sb.from('crochet_photos').select('*')
+      sb.from('crochet_photos').select('*'),
+      sb.from('crochet_stitches').select('*')
     ]);
-    const err = p.error || s.error || ph.error;
+    const err = p.error || s.error || ph.error || st.error;
     if (err) throw err;
-    const paths = [...p.data.map(x => x.pdf_path).filter(Boolean), ...ph.data.map(x => x.path)];
+    const paths = [...p.data.map(x => x.pdf_path).filter(Boolean), ...ph.data.map(x => x.path),
+      ...st.data.flatMap(x => [x.photo_path, x.video_path]).filter(Boolean)];
     const files = {};
     for (let i = 0; i < paths.length; i++) {
       btn.textContent = `Saving files ${i + 1} of ${paths.length}…`;
@@ -36,14 +38,14 @@ async function backupAll(btn) {
       if (blob) files[paths[i]] = await blobToDataUrl(blob);
     }
     const json = JSON.stringify({ app: 'my-crochet', version: 1, created: new Date().toISOString(),
-      patterns: p.data, steps: s.data, photos: ph.data, files });
+      patterns: p.data, steps: s.data, photos: ph.data, stitches: st.data, files });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     a.download = `crochet-backup-${today()}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    toast(`Backup saved: ${p.data.length} patterns, ${ph.data.length} photos. Check your Downloads folder.`);
+    toast(`Backup saved: ${p.data.length} patterns, ${ph.data.length} photos, ${st.data.length} stitches. Check your Downloads folder.`);
   } catch (e) {
     alert("Backup didn't finish: " + (e.message || e));
   } finally {
@@ -56,7 +58,7 @@ async function restoreBackup(file, btn) {
   let data;
   try { data = JSON.parse(await file.text()); } catch (e) { return alert("That file isn't a crochet backup."); }
   if (data.app !== 'my-crochet' || !Array.isArray(data.patterns)) return alert("That file isn't a crochet backup.");
-  if (!confirm(`Restore ${data.patterns.length} patterns and ${(data.photos || []).length} photos from ${String(data.created).slice(0, 10)}?\n\n` +
+  if (!confirm(`Restore ${data.patterns.length} patterns, ${(data.photos || []).length} photos and ${(data.stitches || []).length} stitches from ${String(data.created).slice(0, 10)}?\n\n` +
     'Patterns you deleted come back. Patterns still in the app are replaced by their backup copy. Anything added after the backup stays.')) return;
   const label = btn.textContent;
   btn.disabled = true;
@@ -82,6 +84,10 @@ async function restoreBackup(file, btn) {
     }
     for (const c of chunks((data.photos || []).map(x => ({ ...x, user_id: uid, path: fix(x.path) })), 200)) {
       const { error } = await sb.from('crochet_photos').upsert(c);
+      if (error) throw error;
+    }
+    for (const c of chunks((data.stitches || []).map(x => ({ ...x, user_id: uid, photo_path: fix(x.photo_path), video_path: fix(x.video_path) })), 200)) {
+      const { error } = await sb.from('crochet_stitches').upsert(c);
       if (error) throw error;
     }
     toast('Backup restored ✓');
