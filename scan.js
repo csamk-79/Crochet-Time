@@ -33,6 +33,34 @@ async function filesToImages(files) {
   return out;
 }
 
+/* Gets a picture ready to read: gray, and not too big (large phone photos read worse and slower) */
+async function prepImage(img) {
+  try {
+    const bmp = img instanceof HTMLCanvasElement ? img : await createImageBitmap(img);
+    const long = Math.max(bmp.width, bmp.height);
+    const k = long > 2600 ? 2600 / long : 1;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.filter = 'grayscale(1)';
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    return c;
+  } catch (e) {
+    return img; // if the phone can't prepare it, read it as it is
+  }
+}
+
+/* Keeps only the lines the reader is sure about (pictures and fancy lettering come out as nonsense),
+   and keeps each block of text together so a picture-card pattern stays one step per box */
+function goodText(data) {
+  const paras = (data.paragraphs || []).map(p => (p.lines || [])
+    .filter(l => l.confidence >= 60 && (l.text.match(/[a-z]/gi) || []).length >= 2)
+    .map(l => l.text.trim()).filter(Boolean).join('\n')).filter(Boolean);
+  return paras.length ? paras.join('\n\n') : (data.text || '');
+}
+
 /* Reads the text in pictures (or a scanned PDF) and fills in the form; returns how many fields it filled */
 async function scanPages(files) {
   let worker;
@@ -51,10 +79,10 @@ async function scanPages(files) {
     let text = '';
     for (const img of images) {
       page++;
-      const { data } = await worker.recognize(img);
-      text += data.text + '\n';
+      const { data } = await worker.recognize(await prepImage(img));
+      text += goodText(data) + '\n\n';
     }
-    return fillFromText(text);
+    return fillFromText(text, true);
   } catch (e) {
     setSrcStatus('Could not read the page: ' + (e.message || e), 'bad');
     return null;
@@ -66,24 +94,73 @@ async function scanPages(files) {
 /* ---------- Sorting the page's text into the form ---------- */
 const SCAN_ROW = /^(?:rows?|rnds?|rounds?|r|step)\s*\d+/i;
 
-function fillFromText(text) {
+const BULLET = /^(?:[•*·©®»>~-]|[eo](?=\s+[A-Z(]))\s*/;
+const SECTION = /^(materials?|supplies|you will need|tools|abbreviations?|stitches used|finished size|size|gauge|tension|notes?)\s*:?\s*$/i;
+const STEP_START = /^(rows?|rnds?|rounds?|make|ch|chain|work|join|skip|repeat|rep|continue|cut|fasten|sew|attach|turn|with|using|start|begin|sc|hdc|dc|tr|sl|weave|finish|fold|stuff|place|insert|yo|yarn over|crochet|next)\b/i;
+
+/* Fixes letters the reader often gets wrong in crochet words */
+function fixCrochet(t) {
+  return t.replace(BULLET, '')
+    .replace(/\b(\d+)(sc|hdc|dc|tr|ch|sts?)\b/g, '$1 $2')
+    .replace(/\bhde\b/g, 'hdc').replace(/\bde\b/g, 'dc').replace(/\bse\b/g, 'sc').replace(/\bst st\b/g, 'sl st')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function fillFromText(text, fromScan) {
   const lines = text.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l.length > 1);
   const all = lines.join('\n');
   let n = fillIfEmpty('#f_title', guessTitle(lines)) + fillIfEmpty('#f_hook', findHook(all)) +
     fillIfEmpty('#f_weight', findWeight(all)) + fillIfEmpty('#f_yarn', findYarn(all));
   const extras = lines.filter(l => /^(gauge|tension|finished size|size|measurements?|skill level)\b/i.test(l));
+  let steps = fromScan ? [] : scanSteps(lines);
+  if (fromScan) {
+    const sorted = blockSteps(text);
+    steps = sorted.steps;
+    extras.length = 0;
+    extras.push(...sorted.notes);
+  }
   n += fillIfEmpty('#f_notes', extras.join('\n'));
   if (/\bUK\s+(terms|terminology)\b/i.test(all) && !/\bUS\s+(terms|terminology)\b/i.test(all)) { setTerms('UK'); n++; }
   n += guessCategories();
-  const steps = scanSteps(lines);
-  // no Row/Rnd lines found: put all the text in Instructions to trim by hand
+  // no steps found: put all the text in Instructions to trim by hand
   n += fillSteps(steps.length ? steps : lines);
   return n;
 }
 
+/* For picture-card patterns (no Row / Rnd lines): each box of text becomes one step,
+   and the Materials and Finished size boxes go to Notes instead */
+function blockSteps(text) {
+  const steps = [], notes = [];
+  let section = '';
+  for (const block of text.split(/\n\s*\n/)) {
+    const ls = block.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!ls.length) continue;
+    const joined = fixCrochet(ls.map(l => l.replace(BULLET, '')).join(' ').replace(/- (?=[a-z])/g, ''));
+    if ((joined.match(/[a-z]/gi) || []).length < 4 || joined === $('#f_title').value.trim()) continue;
+    const head = ls[0].replace(BULLET, '').match(SECTION);
+    if (head) { section = head[1].toLowerCase(); if (ls.length === 1) continue; }
+    if (!head && (STEP_START.test(joined) || /\b(sc|dc|hdc|ch|sl st|sts?)\b/.test(joined))) section = '';
+    if (ls.every(l => /^\S{1,8}( \S{1,4})?\s*=\s*/.test(l.replace(BULLET, ''))) || /^abbrev|^stitches used/.test(section)) continue;
+    // before the first step, yarn / hook / needle lists are the materials, even without a heading
+    if (!section && !steps.length && !STEP_START.test(joined) && /\b(yarn|hook|needles?|scissors|markers?|mm)\b/i.test(joined)) section = 'materials';
+    if (section) {
+      const body = head ? fixCrochet(ls.slice(1).join(' ')) : joined;
+      const label = /^(material|suppl|you will|tool)/.test(section) ? 'Materials' : section.replace(/^\w/, c => c.toUpperCase());
+      const prev = notes.find(x => x.startsWith(label + ':'));
+      if (prev) notes[notes.indexOf(prev)] = prev + (body.startsWith('(') ? ' ' : '; ') + body;
+      else notes.push(label + ': ' + body);
+      continue;
+    }
+    // a box holding several rows becomes one step per row
+    joined.split(/\s+(?=(?:rows?|rnds?|rounds?)\s*\d+\s*(?:[-–]\s*\d+\s*)?[:.)])/i).forEach(x => steps.push(x));
+  }
+  return { steps, notes };
+}
+
 function guessTitle(lines) {
   const skip = /^(materials|supplies|skill|level|gauge|size|yarn|hook|notes?|abbreviations|instructions|pattern|page|\d)/i;
-  const t = lines.slice(0, 8).find(l => /[a-z]{3}/i.test(l) && l.length <= 60 && !skip.test(l) && !SCAN_ROW.test(l));
+  const t = lines.slice(0, 8).find(l => /[a-z]{3}/i.test(l) && l.length <= 60 && !skip.test(l) && !SCAN_ROW.test(l) &&
+    !BULLET.test(l) && /^[A-Z0-9]/.test(l) && !/[=:]|\b(yarn|hook|mm|needle|scissors)\b/i.test(l));
   return t ? t.replace(/[^\w\s'&,-]+$/g, '').trim() : '';
 }
 
@@ -110,17 +187,19 @@ function scanSteps(lines) {
 function findHook(t) {
   let m = t.match(/(\d+(?:\.\d+)?\s?mm(?:\s*\(?\s*(?:US\s*)?[A-N]\s*[-\/]?\s*\d+(?:\.\d+)?\s*\)?)?)\s*(?:crochet\s+)?hook/i);
   if (m) return m[1].trim();
-  m = t.match(/hook[^\n\d]{0,25}(\d+(?:\.\d+)?\s?mm(?:\s*\([^)\n]{1,14}\))?)/i);
+  m = t.match(/hook[^\n\d]{0,25}(\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s?mm(?:\s*\([^)\n]{1,14}\))?)/i);
   if (m) return m[1].trim();
   m = t.match(/\b((?:US\s*)?[A-N]\s*[-\/]\s*\d+(?:\.\d+)?(?:\s*\(\s*\d+(?:\.\d+)?\s?mm\s*\))?)\s*(?:crochet\s+)?hook/i);
   return m ? m[1].trim() : '';
 }
 function findWeight(t) {
-  const m = t.match(/\b(super\s+bulky|super\s+fine|bulky|chunky|aran|worsted|dk|sport|fingering|lace|jumbo)\b(?:\s*weight)?(?:\s*\(?\s*#?\s*([0-7])\s*\)?)?/i);
+  const m = t.match(/\b(super\s+bulky|super\s+fine|bulky|chunky|aran|worsted|dk|sport|fingering|lace|jumbo)\b(?:\s*weight)?(?:\s*(?:\(\s*#?\s*([0-7])\s*\)|#\s*([0-7])\b))?/i);
   if (m) {
     const w = m[1].toLowerCase() === 'dk' ? 'DK' : m[1].replace(/\b\w/g, c => c.toUpperCase());
-    return m[2] ? `${w} (${m[2]})` : w;
+    const num = m[2] || m[3];
+    return num ? `${w} (${num})` : w;
   }
+  if (/\bmedium[\s-]+weight\b/i.test(t)) return 'Worsted (4)';
   const n = t.match(/\bweight\s*#?\s*([0-7])\b/i);
   return n ? `Weight ${n[1]}` : '';
 }
