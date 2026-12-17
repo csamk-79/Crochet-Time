@@ -219,7 +219,7 @@ async function openImgViewer(table, rec, paths, back, extra) {
   P = { table, p: rec, doc: null, imgs: paths, zoom: parseFloat(localStorage.getItem('crochet-zoom')) || 1, renderId: 0 };
   app.innerHTML = `<header class="top"><a class="icon" href="${back}" aria-label="Back">←</a>
     <h1 class="ellip">${esc(rec.title)}</h1>
-    <button class="icon" id="zout" aria-label="Zoom out">➖</button><button class="icon" id="zin" aria-label="Zoom in">➕</button>${extra}</header>
+    <button class="icon" id="zout" aria-label="Zoom out">➖</button><button class="icon" id="zin" aria-label="Zoom in">➕</button><button class="icon" id="hltog" aria-label="Show or hide the highlight bar">🖍️</button>${extra}</header>
   <div id="pdfwrap"><div id="pdfinner"><div id="pages"><p class="muted center pad">Opening pictures…</p></div>
     <div id="hl" aria-label="Highlight bar"></div></div></div>
   <div class="pdfbar">
@@ -236,6 +236,7 @@ async function openImgViewer(table, rec, paths, back, extra) {
   $('#rplus').onclick = () => setRows((P.p.pdf_rows || 0) + 1);
   $('#rminus').onclick = () => setRows(Math.max(0, (P.p.pdf_rows || 0) - 1));
   wireBar();
+  wireHlToggle();
   if (wakeWanted()) startWake();
   await photoUrls(paths);
   renderImgs(true);
