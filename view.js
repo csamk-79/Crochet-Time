@@ -4,13 +4,13 @@ let V = null; // { p: pattern, steps: [...], focus: step index or null }
 async function showPattern(id) {
   app.innerHTML = `<p class="muted center pad">Loading…</p>`;
   const [r, s, ph] = await Promise.all([
-    sb.from('crochet_patterns').select('*').eq('id', id).single(),
+    sb.from('crochet_patterns').select('*, crochet_photos(path, created_at)').eq('id', id).single(),
     sb.from('crochet_steps').select('*').eq('pattern_id', id).order('position'),
     sb.from('crochet_photos').select('*').eq('pattern_id', id).order('created_at')
   ]);
   if (r.error) { app.innerHTML = `<p class="center pad">Couldn't load: ${esc(r.error.message)}</p>`; return; }
   V = { p: r.data, steps: s.data || [], photos: ph.data || [], focus: null, scrolled: false };
-  await photoUrls(V.photos.map(x => x.path));
+  await photoUrls([...V.photos.map(x => x.path), thumbPath(r.data)].filter(Boolean));
   const saved = V.steps.findIndex(x => x.id === r.data.focus_step_id);
   if (saved >= 0) V.focus = saved;
   renderPattern();
@@ -68,6 +68,7 @@ function renderPattern() {
   app.innerHTML = `<header class="top"><a class="icon" href="#" aria-label="Back">←</a>
     <h1 class="ellip">${esc(p.title)}</h1><a class="icon" href="#edit/${p.id}" aria-label="Edit">✏️</a></header>
   <div class="wrap">
+    ${thumbUrl(p) ? `<button class="pcoverbtn" id="cover">${thumbHtml(p, 'pcover')}</button>` : ''}
     <div class="card">
       ${pr.t ? `<div class="bar"><i style="width:${pr.pct}%"></i></div><div class="small muted">${pr.d} of ${pr.t} steps done · ${pr.pct}%</div>` : ''}
       ${metaLine(p)}
@@ -78,8 +79,9 @@ function renderPattern() {
     </div>
     ${blanket ? blanketCardHtml(p, V.steps) : ''}
     ${p.pdf_path ? `<a class="btn primary" href="#pdf/${p.id}">📄 Open pattern PDF</a>` : ''}
-    ${V.steps.length ? '' : p.pdf_path
-      ? '<p class="muted center small">This pattern is a PDF. To use the step checklist too, tap ✏️ and add the steps.</p>'
+    ${(p.photo_paths || []).length ? `<a class="btn primary" href="#pphotos/${p.id}">📷 Open pattern photo${p.photo_paths.length > 1 ? 's' : ''}</a>` : ''}
+    ${V.steps.length ? '' : p.pdf_path || (p.photo_paths || []).length
+      ? `<p class="muted center small">To use the step checklist too, tap ✏️ and add the steps.</p>`
       : '<p class="muted center pad">No steps yet. Tap ✏️ to add the instructions.</p>'}
     <ol class="steps">${V.steps.map((s, i) => s.is_heading
       ? `<li class="heading">${esc(s.body)}</li>`
@@ -95,6 +97,7 @@ function renderPattern() {
     e.target.checked ? startWake() : stopWake();
   };
   $('.steps').onclick = onStepTap;
+  if ($('#cover')) $('#cover').onclick = () => showImage(thumbUrl(p), p.title);
   $('#gloss').onclick = () => showGlossary(p);
   if ($('#sizecard')) $('#sizecard').onclick = onSizeTap;
   if ($('#tous')) $('#tous').onchange = e => {
@@ -251,7 +254,7 @@ async function startWake() {
 }
 function stopWake() { if (wakeLock) { wakeLock.release(); wakeLock = null; } }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && /^#(p|pdf)\//.test(location.hash) && wakeWanted()) startWake();
+  if (document.visibilityState === 'visible' && /^#(p|pdf|pphotos|photopat)\//.test(location.hash) && wakeWanted()) startWake();
 });
 
 start();
