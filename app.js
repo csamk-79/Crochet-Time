@@ -60,6 +60,9 @@ function route() {
   if (page === 'edit' && id) return showEdit(id);
   if (page === 'pdf' && id) return showPdf(id);
   if (page === 'share') return showShared();
+  if (page === 'stitches') return showStitches();
+  if (page === 'stitch' && id) return showStitch(id);
+  if (page === 'stitchedit' && id) return showStitchEdit(id);
   if (page === 'settings') return showSettings();
   showHome();
 }
