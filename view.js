@@ -79,7 +79,8 @@ function renderPattern() {
   const p = V.p, pr = progress(V.steps), cur = curIndex();
   const url = safeUrl(p.source_url);
   const blanket = isBlanket(p);
-  V.plan = blanket ? resizePlan(p, V.steps) : null;
+  const multi = multiSizes(p, V.steps);
+  V.plan = blanket || multi ? resizePlan(p, V.steps) : null;
   let n = 0;
   app.innerHTML = `<header class="top"><a class="icon" href="#" aria-label="Back">←</a>
     <h1 class="ellip">${esc(p.title)}</h1><a class="icon" href="#edit/${p.id}" aria-label="Edit">✏️</a></header>
@@ -93,7 +94,7 @@ function renderPattern() {
       <button class="link" id="gloss">📖 Stitch glossary</button> <span class="small muted">· tap any abbreviation in a step</span><br>
       ${url ? `<a class="small" href="${esc(url)}" target="_blank" rel="noopener">Open original pattern ↗</a>` : ''}
     </div>
-    ${blanket ? blanketCardHtml(p, V.steps) : ''}
+    ${blanket ? blanketCardHtml(p, V.steps) : multi ? `<div class="card" id="sizecard">${pickHtml(p, multi)}</div>` : ''}
     ${p.pdf_path ? `<a class="btn primary" href="#pdf/${p.id}">📄 Open pattern PDF</a>` : ''}
     ${(p.photo_paths || []).length ? `<a class="btn primary" href="#pphotos/${p.id}">📷 Open pattern photo${p.photo_paths.length > 1 ? 's' : ''}</a>` : ''}
     ${V.steps.length ? '' : p.pdf_path || (p.photo_paths || []).length
