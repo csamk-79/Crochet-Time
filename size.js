@@ -107,6 +107,23 @@ function resizePlan(p, steps) {
     // no multiple given: keep the chain even or odd like the original, since many stitch patterns depend on it
     if (!N && newCh % 2 !== base % 2) newCh += 1;
   }
+  // no starting chain in the steps: use the stitch count across ("(164) sts") instead
+  let fromSts = false, startCh = 0;
+  if (!base) {
+    const seen = {};
+    steps.forEach(s => { for (const m of s.body.matchAll(/[(\[]\s*(\d{2,4})\s*(?:sts?|stitches)?\s*[)\]]/gi)) seen[m[1]] = (seen[m[1]] || 0) + 1; });
+    const top = Object.entries(seen).sort((a, b) => b[1] - a[1])[0];
+    if (top) {
+      base = +top[0];
+      fromSts = true;
+      newCh = Math.round(base * wr);
+      if (newCh % 2 !== base % 2) newCh += 1;
+      // the chain to start with: "in 2nd ch from hook" means one more chain than stitches, and so on
+      const from = all.match(/\b(2|3|4|5)(?:nd|rd|th)\s+ch(?:ain)?\s+from\s+(?:the\s+)?hook/i);
+      startCh = newCh + (from ? +from[1] - 1 : 1);
+      chainStep = steps.findIndex(s => /ch(?:ain)?\s+from\s+(?:the\s+)?hook/i.test(s.body));
+    }
+  }
   // length: the pattern's total rows ("for a total of 217 rows") or its last row number,
   // and about how many rows the new size needs
   let lastRow = 0, totalStep = -1;
@@ -125,7 +142,7 @@ function resizePlan(p, steps) {
     const unit = +rep[2] - +rep[1] + 1, off = +rep[1] - 1;
     if ((lastRow - off) % unit === 0) newLast = off + Math.max(1, Math.round((newLast - off) / unit)) * unit;
   }
-  return { key, name: t[1], w: t[2], l: t[3], cur, wr, lr, base, newCh, chainStep, N, M, lastRow, newLast, totalStep,
+  return { key, name: t[1], w: t[2], l: t[3], cur, wr, lr, base, newCh, chainStep, N, M, lastRow, newLast, totalStep, fromSts, startCh,
     yarn: (t[2] * t[3]) / (cur.w * cur.l) };
 }
 
@@ -134,7 +151,9 @@ function adjustText(text, plan, i) {
   if (!plan) return text;
   if (plan.pickOnly) return pickText(text, plan);
   let t = text;
-  if (i === plan.chainStep && plan.base) {
+  let note = '';
+  if (i === plan.chainStep && plan.fromSts) note = ' ' + mark(`→ For ${plan.name}: start with ch ${plan.startCh}.`);
+  if (i === plan.chainStep && plan.base && !plan.fromSts) {
     let done = false;
     t = t.replace(/\b(ch(?:ain)?\s*)(\d{2,4})\b/i, (m, a, n) => { if (done || +n !== plan.base) return m; done = true; return a + mark(plan.newCh); });
     // other counts in the same step that go with the chain ("or foundation sc 164")
@@ -144,13 +163,12 @@ function adjustText(text, plan, i) {
   if (i === plan.totalStep && plan.newLast !== plan.lastRow) {
     t = t.replace(TOTAL_ROWS, (m, a, n, b, a2, n2, c) => n ? a + mark(plan.newLast) + b : mark(plan.newLast) + c);
   }
-  let note = '';
   // the last row(s) of the pattern: work more (or fewer) rows to reach the new length
   const last = t.match(/^(\s*(?:rows?|rnds?|rounds?|r)\s*)(\d+)(?:(\s*(?:-|–|to)\s*)(\d+))?/i);
   if (last && plan.totalStep < 0 && plan.lastRow && plan.newLast !== plan.lastRow && +(last[4] || last[2]) === plan.lastRow) {
     const s = +last[2];
     if (last[4] && plan.newLast > s) t = t.replace(last[0], last[1] + s + last[3] + mark(plan.newLast));
-    note = ' ' + mark(plan.newLast > plan.lastRow
+    note += ' ' + mark(plan.newLast > plan.lastRow
       ? `→ For ${plan.name}: keep repeating the pattern until about row ${plan.newLast} (about ${plan.l} in long).`
       : `→ For ${plan.name}: stop at about row ${plan.newLast}, when it measures about ${plan.l} in.`);
   }
@@ -201,7 +219,8 @@ function blanketCardHtml(p, steps) {
     const yarnNum = (p.yarn || '').match(/(\d+(?:\.\d+)?)\s*(skeins?|balls?|cakes?|yds|yards|yd|grams|g|oz)\b/i);
     html += `<ul class="sizeplan small">
       <li><b>${plan.name}:</b> ${plan.w} × ${plan.l} in (${fmt(plan.wr)}× as wide, ${fmt(plan.lr)}× as long)</li>
-      <li>${plan.base ? `Starting chain: <b>ch ${plan.newCh}</b> instead of ch ${plan.base}${plan.N ? ` (kept to the multiple of ${plan.N}${plan.M ? ' + ' + plan.M : ''})` : ''}`
+      <li>${plan.fromSts ? `Stitches across: <b>${plan.newCh}</b> instead of ${plan.base}. Start with a chain of about <b>ch ${plan.startCh}</b>.`
+        : plan.base ? `Starting chain: <b>ch ${plan.newCh}</b> instead of ch ${plan.base}${plan.N ? ` (kept to the multiple of ${plan.N}${plan.M ? ' + ' + plan.M : ''})` : ''}`
         : `Couldn't find the starting chain. Multiply yours by about <b>${fmt(plan.wr)}</b>.`}</li>
       ${plan.lastRow ? `<li>Length: about <b>${plan.newLast} rows</b> instead of ${plan.lastRow}. Where to stop is highlighted in the steps.</li>` : ''}
       <li>Changes in the steps are <span class="rs">highlighted</span>.</li>
