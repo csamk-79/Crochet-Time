@@ -92,6 +92,7 @@ async function scanPages(files) {
 }
 
 /* ---------- Sorting the page's text into the form ---------- */
+const CHAIN_START = /^\s*(?:ch(?:ain)?\s*\d|foundation|set[\s-]?up|make an?\s+(?:slip\s*knot|magic\s*(?:ring|circle))|magic\s*(?:ring|circle)|mr\b|with\s+(?:color|colour|yarn)\b.{0,40}\bch\s*\d)/i;
 const SCAN_ROW = /^(?:rows?|rnds?|rounds?|r|step)\s*\d+/i;
 
 const BULLET = /^(?:[•*·©®»>~-]|[eo](?=\s+[A-Z(]))\s*/;
@@ -170,7 +171,9 @@ function scanSteps(lines) {
   if (first < 0) return [];
   let last = first;
   lines.forEach((l, i) => { if (SCAN_ROW.test(l)) last = i; });
-  const start = first > 0 && lines[first - 1].length < 30 && !/[.,;]$/.test(lines[first - 1]) ? first - 1 : first;
+  let start = first > 0 && lines[first - 1].length < 30 && !/[.,;]$/.test(lines[first - 1]) ? first - 1 : first;
+  // the starting chain or ring just before Row 1 ("Ch 165 …", "Make a magic ring") belongs to the pattern too
+  for (let k = 1; k <= 3 && first - k >= 0; k++) if (CHAIN_START.test(lines[first - k]) && lines[first - k].length < 300) start = Math.min(start, first - k);
   const out = [];
   for (const l of lines.slice(start, Math.min(lines.length, last + 8))) {
     const prev = out[out.length - 1];
