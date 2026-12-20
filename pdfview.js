@@ -159,7 +159,7 @@ function setRows(n) {
   }, 500);
 }
 
-/* ---------- Shared from another app (Chrome, Downloads, etc.) ---------- */
+/* ---------- Shared from another app (Chrome, Keep, Downloads, etc.) ---------- */
 async function showShared() {
   let info = {}, pdf = null;
   try {
@@ -172,11 +172,15 @@ async function showShared() {
     await cache.delete('shared-pdf');
   } catch (e) { /* nothing shared */ }
   const link = ((info.url || '') + ' ' + (info.text || '')).match(/https?:\/\/\S+/);
+  // shared text (a note from Keep, a message, copied pattern): more than just a link means it IS the pattern
+  const text = (info.text || '').replace(/https?:\/\/\S+/g, '').trim();
+  const isText = !pdf && text.length > 40;
   history.replaceState(null, '', '#edit/new');
-  if (!link && !pdf) toast('Nothing to add from that share.');
+  if (!link && !pdf && !isText) toast('Nothing to add from that share.');
   showEdit('new', {
     url: link ? link[0] : '',
     pdf,
-    title: pdf ? (info.pdfName || '').replace(/\.pdf$/i, '') : ''
+    text: isText ? info.text : '',
+    title: pdf ? (info.pdfName || '').replace(/\.pdf$/i, '') : (info.title || '').trim()
   });
 }
