@@ -95,7 +95,11 @@ async function showEdit(id, preset) {
   $('#termsbtns').onclick = e => { const b = e.target.closest('[data-terms]'); if (b) setTerms(b.dataset.terms); };
   $('#save').onclick = () => savePattern(id, p, steps);
   if ($('#del')) $('#del').onclick = () => deletePattern(id, p);
-  if (preset?.url) fillFromLink();
+    if (preset?.text) {
+    // the pattern was shared as text: sort it into the form (a link in it stays as the source, unread)
+    const n = fillFromText(preset.text.replace(/https?:\/\/\S+/g, ''));
+    doneStatus(n, 'shared text');
+  } else if (preset?.url) fillFromLink();
   else if (preset?.pdf) pdfPicked(preset.pdf);
 }
 
