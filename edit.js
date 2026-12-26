@@ -303,6 +303,11 @@ async function fillFromLink() {
     const { data, error } = await sb.functions.invoke('import-pattern', { body: { url } });
     if (error) throw error;
     if (data.error) return setSrcStatus(data.error, 'bad');
+    if (data.pdf) {
+      // the link was a PDF: read it like an uploaded PDF, and keep it on the pattern
+      const bytes = Uint8Array.from(atob(data.pdf), c => c.charCodeAt(0));
+      return pdfPicked(new File([bytes], data.pdf_name || 'pattern.pdf', { type: 'application/pdf' }));
+    }
     let n = fillIfEmpty('#f_title', data.title) + fillIfEmpty('#f_hook', data.hook_size) +
       fillIfEmpty('#f_weight', data.yarn_weight) + fillIfEmpty('#f_yarn', data.yarn) + fillIfEmpty('#f_notes', data.notes);
     if (data.terms === 'UK') { setTerms('UK'); n++; }
